@@ -1,8 +1,9 @@
 use std::fmt;
 
 use crate::entity::PlayerHandle;
-use crate::error::Result;
+use crate::error::{Ran, Result};
 use crate::event::ListenerRegistration;
+use crate::guard::{Held, guard};
 use crate::key::Key;
 use crate::plugin::PluginId;
 
@@ -247,6 +248,30 @@ where
     }
 }
 
+/// A packet listener as the server holds it.
+pub struct PacketHandler(Box<dyn Fn(&mut PacketEvent<'_>) -> Ran + Send + Sync>);
+
+impl PacketHandler {
+    /// Wraps a listener.
+    pub fn new(listener: impl PacketListener + 'static) -> Self {
+        let listener = Held::new(listener);
+        Self(Box::new(move |event| {
+            guard(|| listener.get().on_packet(event))
+        }))
+    }
+
+    /// Runs the listener. Used by the server.
+    pub fn run(&self, event: &mut PacketEvent<'_>) -> Ran {
+        self.0(event)
+    }
+}
+
+impl fmt::Debug for PacketHandler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PacketHandler")
+    }
+}
+
 /// Packet hooks. Implemented by the server.
 pub trait PacketHooks: Send + Sync {
     /// Adds a listener for play packets. Fails for filters of another state.
@@ -254,7 +279,7 @@ pub trait PacketHooks: Send + Sync {
         &self,
         plugin: PluginId,
         filter: PacketFilter,
-        listener: Box<dyn PacketListener>,
+        listener: PacketHandler,
     ) -> Result<ListenerRegistration>;
 
     /// Looks up a packet id by its protocol name in the generated packet report.
@@ -352,6 +377,22 @@ mod tests {
             &[],
         );
         listener.on_packet(&mut event);
+        assert!(event.is_cancelled());
+    }
+
+    #[test]
+    fn a_panic_of_a_listener_is_handed_to_the_server() {
+        let handler = PacketHandler::new(|e: &mut PacketEvent<'_>| {
+            e.cancel();
+            panic!("packet {}", e.id());
+        });
+        let (id, state) = (ConnectionId::from_raw(1), ConnectionState::Play);
+        let direction = PacketDirection::Clientbound;
+        let mut event = PacketEvent::new(id, None, direction, state, 4, &[]);
+        assert_eq!(
+            handler.run(&mut event),
+            Err(crate::Panicked("packet 4".into()))
+        );
         assert!(event.is_cancelled());
     }
 }

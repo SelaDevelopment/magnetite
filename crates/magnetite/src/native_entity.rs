@@ -2,6 +2,7 @@
 
 use crate::game::{Game, GameEntity};
 use crate::host_mobs::MobWrite;
+use crate::native_plugins::served;
 use magnetite_api::entity::{Entity, EntityId};
 use magnetite_api::key::Key;
 use magnetite_api::snapshot::EntitySnapshot;
@@ -113,7 +114,7 @@ impl Mirror {
     /// Keeps the mirror up to date from now on and fills it at once where the game can be read.
     pub(crate) fn wake(&self) {
         if !self.queried.swap(true, Ordering::Relaxed) {
-            crate::world_access::game(|g| g.mirror_entities(self));
+            let _ = served(|| crate::world_access::game(|g| g.mirror_entities(self)));
         }
     }
 
@@ -172,7 +173,7 @@ impl Mirror {
     /// True when a chunk of a dimension was loaded at the last mirror.
     pub(crate) fn chunk_loaded(&self, dim: u8, key: i64) -> bool {
         if !self.chunks_queried.swap(true, Ordering::Relaxed) {
-            crate::world_access::game(|g| g.native_chunks(self));
+            let _ = served(|| crate::world_access::game(|g| g.native_chunks(self)));
         }
         self.chunks[dim].read().contains(&key)
     }

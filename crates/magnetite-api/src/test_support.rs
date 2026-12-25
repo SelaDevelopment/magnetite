@@ -89,6 +89,10 @@ pub struct RecordingBus {
 }
 
 impl RecordingBus {
+    pub fn clear(&self) {
+        self.listeners.lock().unwrap().clear();
+    }
+
     pub fn fire<E: Event>(&self, _server: &dyn Server, event: &mut E) {
         self.dispatch(EventKey::of::<E>(), event).unwrap();
     }
@@ -112,8 +116,8 @@ impl EventBus for RecordingBus {
             let entry = &mut listeners[i];
             let cx = EventContext::new(&NullServer, entry.1, ExecutionContext::Foreign);
             match &mut entry.3 {
-                ErasedHandler::Inline(h) => h(event, &cx),
-                ErasedHandler::ServerThread(h) => h(event, &cx),
+                ErasedHandler::Inline(h) => h(event, &cx)?,
+                ErasedHandler::ServerThread(h) => h(event, &cx)?,
             }
         }
         Ok(())
@@ -138,15 +142,18 @@ pub struct QueueBackend {
 }
 
 impl QueueBackend {
-    pub fn run_all(&self, server: &dyn Server, rounds: u32) {
+    // Gives the messages of the panics.
+    pub fn run_all(&self, server: &dyn Server, rounds: u32) -> Vec<String> {
         let mut tasks = self.tasks.lock().unwrap();
+        let mut panics = Vec::new();
         for tick in 0..rounds {
             for (handle, spec) in tasks.iter_mut() {
                 let cx =
                     TaskContext::new(server, handle, u64::from(tick), ExecutionContext::Foreign);
-                (spec.task)(&cx);
+                panics.extend((spec.task)(&cx).err().map(|p| p.0));
             }
         }
+        panics
     }
 
     pub fn targets(&self) -> Vec<TaskTarget> {

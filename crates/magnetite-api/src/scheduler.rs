@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use crate::entity::{EntityHandle, EntityId};
-use crate::error::{Error, Result};
+use crate::error::{Error, Ran, Result};
+use crate::guard::{Held, guard};
 use crate::plugin::PluginId;
 use crate::server::Server;
 use crate::tick::{ExecutionContext, Phase};
@@ -271,10 +272,10 @@ pub enum Delay {
 }
 
 /// Type erased task body.
-pub type TaskFn = Box<dyn FnMut(&TaskContext<'_>) + Send>;
+pub type TaskFn = Box<dyn FnMut(&TaskContext<'_>) -> Ran + Send>;
 
 /// Callback run when a task's entity is removed before the task finishes.
-pub type RetiredFn = Box<dyn FnOnce() + Send>;
+pub type RetiredFn = Box<dyn FnOnce() -> Ran + Send>;
 
 /// A task ready for the scheduler.
 #[non_exhaustive]
@@ -311,11 +312,29 @@ pub trait SchedulerBackend: Send + Sync {
 }
 
 fn once(task: impl FnOnce(&TaskContext<'_>) + Send + 'static) -> TaskFn {
-    let mut slot = Some(task);
+    let mut slot = Held::new(task);
     Box::new(move |cx| {
-        if let Some(task) = slot.take() {
-            task(cx);
-        }
+        guard(|| {
+            if let Some(task) = slot.take() {
+                task(cx);
+            }
+        })
+    })
+}
+
+fn repeated(task: impl FnMut(&TaskContext<'_>) + Send + 'static) -> TaskFn {
+    let mut task = Held::new(task);
+    Box::new(move |cx| guard(|| task.get_mut()(cx)))
+}
+
+fn on_retired(call: impl FnOnce() + Send + 'static) -> RetiredFn {
+    let mut slot = Held::new(call);
+    Box::new(move || {
+        guard(|| {
+            if let Some(call) = slot.take() {
+                call();
+            }
+        })
     })
 }
 
@@ -416,7 +435,7 @@ impl TileScheduler {
             target,
             Delay::Ticks(initial_delay),
             Some(Delay::Ticks(period)),
-            Box::new(task),
+            repeated(task),
             None,
         )
     }
@@ -461,7 +480,7 @@ impl EntityScheduler {
             Delay::Ticks(delay),
             None,
             once(task),
-            Some(Box::new(retired)),
+            Some(on_retired(retired)),
         )
     }
 
@@ -484,8 +503,8 @@ impl EntityScheduler {
             target,
             Delay::Ticks(initial_delay),
             period,
-            Box::new(task),
-            Some(Box::new(retired)),
+            repeated(task),
+            Some(on_retired(retired)),
         )
     }
 }
@@ -526,7 +545,7 @@ macro_rules! tick_scheduler {
                 task: impl FnMut(&TaskContext<'_>) + Send + 'static,
             ) -> Result<TaskHandle> {
                 check_period(period)?;
-                self.0.submit($target, Delay::Ticks(initial_delay), Some(Delay::Ticks(period)), Box::new(task), None)
+                self.0.submit($target, Delay::Ticks(initial_delay), Some(Delay::Ticks(period)), repeated(task), None)
             }
         }
 
@@ -593,7 +612,7 @@ impl AsyncScheduler {
             TaskTarget::Async,
             Delay::Wall(initial_delay),
             Some(Delay::Wall(period)),
-            Box::new(task),
+            repeated(task),
             None,
         )
     }
@@ -634,7 +653,7 @@ mod tests {
                 c.fetch_add(1, Ordering::SeqCst);
             })
             .unwrap();
-        backend.run_all(&NullServer, 2);
+        assert!(backend.run_all(&NullServer, 2).is_empty());
         assert_eq!(counter.load(Ordering::SeqCst), 1);
         assert_eq!(backend.targets(), vec![TaskTarget::Global]);
     }
@@ -651,6 +670,24 @@ mod tests {
         assert!(
             pool.run_at_fixed_rate(Duration::ZERO, Duration::ZERO, |_| {})
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn a_panic_of_a_task_is_handed_to_the_scheduler() {
+        let backend = Arc::new(QueueBackend::default());
+        let global = GlobalScheduler::new(backend.clone(), PluginId::from_raw(3));
+        global.run(|_| panic!("once")).unwrap();
+        global
+            .run_at_fixed_rate(Ticks::ZERO, Ticks::ONE, |cx| panic!("tick {}", cx.tick()))
+            .unwrap();
+        assert_eq!(
+            backend.run_all(&NullServer, 2),
+            ["once", "tick 0", "tick 1"]
+        );
+        assert_eq!(
+            on_retired(|| panic!("retired"))(),
+            Err(crate::Panicked("retired".into()))
         );
     }
 }

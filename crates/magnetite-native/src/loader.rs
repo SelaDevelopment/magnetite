@@ -9,7 +9,6 @@ use magnetite_api::plugin::{
 use magnetite_api::server::Server;
 use magnetite_api::tile::TileGeometry;
 use parking_lot::Mutex;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
@@ -50,11 +49,14 @@ pub struct Loaded {
     ctx: PluginContext,
 }
 
+// Makes the plugin.
+type Create = fn() -> magnetite_api::Result<Box<dyn Plugin>>;
+
 struct Candidate {
     path: PathBuf,
     lib: Library,
     descriptor: PluginDescriptor,
-    create: fn() -> Box<dyn Plugin>,
+    create: Create,
 }
 
 struct TracingSink;
@@ -156,7 +158,7 @@ impl Runtime {
                 .get(format!("{}\0", symbols::MEMORY).as_bytes())
                 .map_err(|e| lib_err("missing memory hook", e))?;
             (*memory)(HostMemory::CURRENT);
-            let create: libloading::Symbol<fn() -> Box<dyn Plugin>> = lib
+            let create: libloading::Symbol<Create> = lib
                 .get(format!("{}\0", symbols::CREATE).as_bytes())
                 .map_err(|e| lib_err("missing constructor", e))?;
             let create = *create;
@@ -274,22 +276,17 @@ impl Runtime {
             data_dir,
             Logger::new(d.name, Arc::new(TracingSink)),
         );
-        let mut plugin = (c.create)();
-        let started = catch_unwind(AssertUnwindSafe(|| {
-            plugin.on_load(&ctx)?;
-            plugin.on_enable(&ctx)
-        }));
         // The library stays loaded for the life of the process.
         std::mem::forget(c.lib);
-        let failure = match started {
-            Ok(Ok(())) => None,
-            Ok(Err(e)) => Some(e.to_string()),
-            Err(_) => Some("the plugin panicked".to_owned()),
-        };
-        if let Some(msg) = failure {
+        let started = (c.create)().and_then(|mut plugin| {
+            plugin.on_load(&ctx)?;
+            plugin.on_enable(&ctx)?;
+            Ok(plugin)
+        });
+        let plugin = started.map_err(|e| {
             self.remove(id);
-            return Err(LoadError::Plugin(msg));
-        }
+            LoadError::Plugin(e.to_string())
+        })?;
         tracing::info!("Enabled native plugin {} {}", d.name, d.version);
         self.plugins.lock().push(Loaded {
             id,
@@ -317,9 +314,8 @@ impl Runtime {
         let mut all = std::mem::take(&mut *self.plugins.lock());
         while let Some(mut p) = all.pop() {
             if let Some(mut plugin) = p.plugin.take() {
-                let r = catch_unwind(AssertUnwindSafe(|| plugin.on_disable(&p.ctx)));
-                if !matches!(r, Ok(Ok(()))) {
-                    tracing::warn!("{} did not disable cleanly", p.name);
+                if let Err(e) = plugin.on_disable(&p.ctx) {
+                    tracing::warn!("{} did not disable cleanly: {e}", p.name);
                 }
                 self.remove(p.id);
                 // The plugin value came from the library.

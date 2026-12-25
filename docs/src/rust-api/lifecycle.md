@@ -69,6 +69,7 @@ On disable, after on_disable returns, and when on_load or on_enable fails:
 
 - An error from on_load or on_enable disables the plugin and logs the error.
 - A panic in on_load or on_enable disables the plugin. A panic in a listener is logged and a panicking task is cancelled, and the plugin stays enabled. A panicking command fails with an error and the plugin stays enabled.
+- A panic ends in the plugin, because the macro and the API catch it there and hand the server its message. Threads the plugin starts itself are its own matter.
 
 ## The context
 

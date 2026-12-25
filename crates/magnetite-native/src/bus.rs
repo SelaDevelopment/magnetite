@@ -1,15 +1,14 @@
-use magnetite_api::Result;
 use magnetite_api::event::{
     ErasedHandler, EventBus, EventContext, EventFlags, EventKey, EventPriority, InlineHandler,
     ListenerRegistration, ListenerSpec,
 };
 use magnetite_api::plugin::PluginId;
 use magnetite_api::server::Server;
+use magnetite_api::{Ran, Result};
 use parking_lot::{ReentrantMutex, RwLock};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -20,19 +19,16 @@ enum Handler {
 }
 
 impl Handler {
-    // False when a serial listener is asked while it still runs on this thread.
-    fn call(&self, event: &mut dyn Any, cx: &EventContext<'_>) -> bool {
+    // None when a serial listener is asked while it still runs on this thread.
+    fn call(&self, event: &mut dyn Any, cx: &EventContext<'_>) -> Option<Ran> {
         match self {
-            Handler::Inline(h) => h(event, cx),
+            Handler::Inline(h) => Some(h(event, cx)),
             Handler::Serial(h) => {
                 let h = h.lock();
-                let Ok(mut run) = h.try_borrow_mut() else {
-                    return false;
-                };
-                run(event, cx);
+                let mut run = h.try_borrow_mut().ok()?;
+                Some(run(event, cx))
             }
         }
-        true
     }
 }
 
@@ -130,14 +126,15 @@ impl EventDispatcher {
         for (plugin, handler) in todo {
             let exec = server.execution_context();
             let cx = EventContext::new(&*server, plugin, exec);
-            let run = AssertUnwindSafe(|| handler.call(event, &cx));
-            let fault = match self.timing.measure(plugin, exec, || catch_unwind(run)) {
-                Ok(true) => continue,
-                Ok(false) => "fired its own event",
-                Err(_) => "panicked",
+            let run = || handler.call(event, &cx);
+            let (fault, why) = match self.timing.measure(plugin, exec, run) {
+                Some(Ok(())) => continue,
+                None => ("fired its own event", String::new()),
+                Some(Err(panic)) => ("panicked", format!(": {panic}")),
             };
             let name = self.names.read().get(&plugin).cloned().unwrap_or_default();
-            tracing::error!("plugin {name} {fault} in a {} listener", key.name());
+            let event = key.name();
+            tracing::error!("plugin {name} {fault} in a {event} listener{why}");
         }
     }
 }

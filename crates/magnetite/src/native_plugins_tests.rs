@@ -3,6 +3,7 @@ use crate::game::test_server::TestServer;
 use magnetite_api::batch::{BatchFlags, BatchReport, BlockBatch};
 use magnetite_api::command::{ArgumentType, CommandRegistry, argument, literal};
 use magnetite_api::event::{EventPriority, EventRegistry};
+use magnetite_api::packet::PacketHandler;
 use magnetite_api::plugin::PluginId;
 use magnetite_api::world::{BlockPos, BlockState, WorldHandle};
 use magnetite_protocol::Decode;
@@ -463,12 +464,12 @@ fn packet_listeners_get_their_direction_and_go_with_their_plugin() -> Result<()>
     let first = hooks.register(
         PLUGIN,
         to_client([5]),
-        Box::new(move |e: &mut magnetite_api::packet::PacketEvent<'_>| {
+        PacketHandler::new(move |e: &mut magnetite_api::packet::PacketEvent<'_>| {
             assert_eq!(e.payload(), [1, 2]);
             e.replace(RawPacket::new(300, vec![9]));
             // A listener may add others while it runs.
             let quiet = |_: &mut magnetite_api::packet::PacketEvent<'_>| {};
-            let more = hooks_again.register(PLUGIN, PacketFilter::all(), Box::new(quiet));
+            let more = hooks_again.register(PLUGIN, PacketFilter::all(), PacketHandler::new(quiet));
             more.expect("a listener").unregister();
         }),
     )?;
@@ -480,9 +481,13 @@ fn packet_listeners_get_their_direction_and_go_with_their_plugin() -> Result<()>
     assert_eq!(bytes, [0xac, 2, 9]);
     let early = PacketFilter::serverbound(ConnectionState::Login);
     let quiet = |e: &mut magnetite_api::packet::PacketEvent<'_>| e.cancel();
-    assert!(hooks.register(PLUGIN, early, Box::new(quiet)).is_err());
+    assert!(
+        hooks
+            .register(PLUGIN, early, PacketHandler::new(quiet))
+            .is_err()
+    );
     let all = PacketFilter::serverbound(ConnectionState::Play);
-    hooks.register(PLUGIN, all, Box::new(quiet))?;
+    hooks.register(PLUGIN, all, PacketHandler::new(quiet))?;
     assert!(matches!(tap.inbound(&link, 1, &[]), TapVerdict::Cancel));
     first.unregister();
     assert!(!tap.active(true) && tap.active(false));

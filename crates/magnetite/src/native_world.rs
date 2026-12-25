@@ -1,6 +1,7 @@
 // Worlds and block lookup for native plugins.
 
 use crate::host::GameHost;
+use crate::native_plugins::served;
 use crate::world_access::{self, Read};
 use magnetite_api::batch::{BatchOp, BatchReceipt, BlockBatch};
 use magnetite_api::entity::{EntityHandle, PlayerHandle};
@@ -48,9 +49,8 @@ impl NativeWorld {
     }
 
     fn info(&self, f: usize) -> i64 {
-        self.host
-            .world_info(i32::from(self.dim))
-            .map_or(0, |i| i[f])
+        let info = served(|| self.host.world_info(i32::from(self.dim)));
+        info.ok().flatten().map_or(0, |i| i[f])
     }
 
     // Reads a box by x and z and y with the writes that wait. Nothing for blocks that are not loaded.
@@ -177,7 +177,7 @@ impl World for NativeWorld {
 
     fn block(&self, pos: BlockPos) -> Result<BlockState> {
         let at = [pos.x, pos.y, pos.z];
-        match self.read(at, at)?.first().copied().flatten() {
+        match served(|| self.read(at, at))??.first().copied().flatten() {
             Some(s) => Ok(s),
             None => Err(Error::ChunkNotLoaded(pos.chunk())),
         }
@@ -266,7 +266,7 @@ impl World for NativeWorld {
             .upgrade()
             .ok_or(Error::Unsupported("the server is stopping"))?;
         // The entity is added in the main window.
-        server.queue_spawn(self.dim, &name, at)
+        served(|| server.queue_spawn(self.dim, &name, at))?
     }
 
     fn snapshot_region(&self, min: BlockPos, max: BlockPos) -> Result<RegionSnapshot> {
@@ -281,8 +281,7 @@ impl World for NativeWorld {
         if volume > MAX_SNAPSHOT {
             return Err(Error::InvalidArgument("the region is too large".into()));
         }
-        let states = self
-            .read([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z])?
+        let states = served(|| self.read([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]))??
             .into_iter()
             .map(|s| s.unwrap_or(BlockState::AIR))
             .collect();

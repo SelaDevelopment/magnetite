@@ -3,7 +3,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::entity::{EntityHandle, PlayerHandle};
-use crate::error::Result;
+use crate::error::{Ran, Result};
+use crate::guard::{Held, guard};
 use crate::plugin::PluginId;
 use crate::server::Server;
 use crate::text::Component;
@@ -224,14 +225,44 @@ pub trait CommandSource: Send + Sync {
     fn send_message(&self, message: Component);
 }
 
+// A sender of a plugin. What panics in it gives an empty answer.
+struct Guarded<'a>(&'a dyn CommandSource);
+
+impl CommandSource for Guarded<'_> {
+    fn name(&self) -> &str {
+        guard(|| self.0.name()).unwrap_or_default()
+    }
+
+    fn kind(&self) -> SourceKind {
+        guard(|| self.0.kind()).unwrap_or(SourceKind::Plugin)
+    }
+
+    fn player(&self) -> Option<PlayerHandle> {
+        guard(|| self.0.player()).unwrap_or_default()
+    }
+
+    fn location(&self) -> Option<Location> {
+        guard(|| self.0.location()).unwrap_or_default()
+    }
+
+    fn has_permission(&self, permission: &str) -> bool {
+        guard(|| self.0.has_permission(permission)).unwrap_or_default()
+    }
+
+    fn send_message(&self, message: Component) {
+        let _ = guard(|| self.0.send_message(message));
+    }
+}
+
 /// Command body.
-pub type Executor = Arc<dyn Fn(&CommandContext<'_>) -> CommandResult + Send + Sync>;
+pub type Executor = Arc<dyn Fn(&CommandContext<'_>) -> Ran<CommandResult> + Send + Sync>;
 
 /// Extra check on who may use a node.
-pub type Requirement = Arc<dyn Fn(&dyn CommandSource) -> bool + Send + Sync>;
+pub type Requirement = Arc<dyn Fn(&dyn CommandSource) -> Ran<bool> + Send + Sync>;
 
 /// Tab completion for an argument. Gets the typed text of the argument and returns candidates.
-pub type SuggestionProvider = Arc<dyn Fn(&dyn CommandSource, &str) -> Vec<String> + Send + Sync>;
+pub type SuggestionProvider =
+    Arc<dyn Fn(&dyn CommandSource, &str) -> Ran<Vec<String>> + Send + Sync>;
 
 /// Literal word or typed argument.
 #[derive(Debug, Clone, PartialEq)]
@@ -298,7 +329,8 @@ impl CommandNode {
         mut self,
         executor: impl Fn(&CommandContext<'_>) -> CommandResult + Send + Sync + 'static,
     ) -> Self {
-        self.executor = Some(Arc::new(executor));
+        let executor = Held::new(executor);
+        self.executor = Some(Arc::new(move |cx| guard(|| executor.get()(cx))));
         self
     }
 
@@ -313,7 +345,8 @@ impl CommandNode {
         mut self,
         check: impl Fn(&dyn CommandSource) -> bool + Send + Sync + 'static,
     ) -> Self {
-        self.requirement = Some(Arc::new(check));
+        let check = Held::new(check);
+        self.requirement = Some(Arc::new(move |source| guard(|| check.get()(source))));
         self
     }
 
@@ -322,7 +355,10 @@ impl CommandNode {
         mut self,
         provider: impl Fn(&dyn CommandSource, &str) -> Vec<String> + Send + Sync + 'static,
     ) -> Self {
-        self.suggestions = Some(Arc::new(provider));
+        let provider = Held::new(provider);
+        self.suggestions = Some(Arc::new(move |source, typed| {
+            guard(|| provider.get()(source, typed))
+        }));
         self
     }
 
@@ -395,12 +431,19 @@ impl CommandNode {
         self.executor.is_some()
     }
 
-    /// True if the source passes the permission and the custom check.
+    /// True if the source passes the permission and the custom check. A check that panics refuses.
     pub fn can_use(&self, source: &dyn CommandSource) -> bool {
-        self.permission
-            .as_deref()
-            .is_none_or(|p| source.has_permission(p))
-            && self.requirement.as_ref().is_none_or(|check| check(source))
+        self.check(source).unwrap_or(false)
+    }
+
+    /// Gives the answer of can_use or the panic of the custom check.
+    pub fn check(&self, source: &dyn CommandSource) -> Ran<bool> {
+        let permission = self.permission.as_deref();
+        let allowed = permission.is_none_or(|p| source.has_permission(p));
+        match &self.requirement {
+            Some(check) if allowed => check(source),
+            _ => Ok(allowed),
+        }
     }
 
     fn token(&self) -> String {
@@ -594,8 +637,15 @@ pub trait CommandRegistry: Send + Sync {
     /// Removes a command the plugin registered. Returns false if it was not found.
     fn unregister(&self, plugin: PluginId, name: &str) -> bool;
 
+    /// Runs a line that a plugin dispatches.
+    fn run(&self, source: &dyn CommandSource, line: &str) -> CommandResult;
+}
+
+impl dyn CommandRegistry + '_ {
     /// Runs a line of a native plugin command as a source.
-    fn dispatch(&self, source: &dyn CommandSource, line: &str) -> CommandResult;
+    pub fn dispatch(&self, source: &dyn CommandSource, line: &str) -> CommandResult {
+        self.run(&Guarded(source), line)
+    }
 }
 
 #[cfg(test)]
@@ -681,5 +731,65 @@ mod tests {
             CommandErrorKind::Syntax
         );
         assert!(cx.player().is_err());
+    }
+
+    #[test]
+    fn panics_of_a_command_are_handed_to_the_server() {
+        let node = argument("x", ArgumentType::Word)
+            .requires(|_| panic!("check"))
+            .suggests(|_, _| panic!("words"))
+            .executes(|_| panic!("body"));
+        let server = crate::test_support::NullServer;
+        let cx = CommandContext::new(&Console, &server, "x", HashMap::new());
+        let message = |panic: crate::Panicked| panic.0;
+        let run = node.executor().unwrap()(&cx);
+        assert_eq!(run.map_err(message), Err("body".into()));
+        let words = node.suggestion_provider().unwrap()(&Console, "");
+        assert_eq!(words.map_err(message), Err("words".into()));
+        assert_eq!(node.check(&Console).map_err(message), Err("check".into()));
+        assert!(!node.can_use(&Console));
+    }
+
+    #[test]
+    fn a_source_that_panics_gives_empty_answers() {
+        struct Broken;
+        impl CommandSource for Broken {
+            fn name(&self) -> &str {
+                panic!("name")
+            }
+            fn kind(&self) -> SourceKind {
+                panic!("kind")
+            }
+            fn player(&self) -> Option<PlayerHandle> {
+                panic!("player")
+            }
+            fn location(&self) -> Option<Location> {
+                panic!("location")
+            }
+            fn has_permission(&self, _permission: &str) -> bool {
+                panic!("permission")
+            }
+            fn send_message(&self, _message: Component) {
+                panic!("message")
+            }
+        }
+        struct Asks;
+        impl CommandRegistry for Asks {
+            fn register(&self, _plugin: PluginId, _command: CommandNode) -> Result<()> {
+                Ok(())
+            }
+            fn unregister(&self, _plugin: PluginId, _name: &str) -> bool {
+                false
+            }
+            fn run(&self, source: &dyn CommandSource, _line: &str) -> CommandResult {
+                assert_eq!((source.name(), source.kind()), ("", SourceKind::Plugin));
+                assert!(source.player().is_none() && source.location().is_none());
+                assert!(!source.has_permission("any"));
+                source.send_message(Component::text("hello"));
+                Ok(SINGLE_SUCCESS)
+            }
+        }
+        let registry: &dyn CommandRegistry = &Asks;
+        assert_eq!(registry.dispatch(&Broken, "x"), Ok(SINGLE_SUCCESS));
     }
 }

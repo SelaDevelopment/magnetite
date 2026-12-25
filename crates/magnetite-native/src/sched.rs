@@ -9,7 +9,6 @@ use magnetite_api::server::Server;
 use magnetite_api::tick::{ExecutionContext, Phase};
 use magnetite_api::tile::{TileGeometry, TileId};
 use parking_lot::Mutex;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, OnceLock, Weak};
@@ -27,6 +26,9 @@ pub enum Stage {
     /// Main window tasks on the Server thread.
     MainWindow,
 }
+
+// Longer delays end the same way.
+const LONGEST: Duration = Duration::from_secs(u32::MAX as u64);
 
 // Entities that just joined show up a tick later.
 const JOIN_TICKS: u64 = 2;
@@ -131,8 +133,8 @@ impl Scheduler {
 
     fn due_of(&self, delay: Delay) -> Due {
         match delay {
-            Delay::Ticks(t) => Due::Tick(self.tick.load(Ordering::Relaxed) + t.get()),
-            Delay::Wall(d) => Due::At(Instant::now() + d),
+            Delay::Ticks(t) => Due::Tick(self.tick.load(Ordering::Relaxed).saturating_add(t.get())),
+            Delay::Wall(d) => Due::At(Instant::now() + d.min(LONGEST)),
         }
     }
 
@@ -146,7 +148,7 @@ impl Scheduler {
     // Tells whether a task should have run by now.
     fn is_overdue(&self, due: Due, tick: u64) -> bool {
         match due {
-            Due::Tick(t) => tick >= t + JOIN_TICKS,
+            Due::Tick(t) => tick >= t.saturating_add(JOIN_TICKS),
             Due::At(at) => Instant::now() >= at + JOIN_TIME,
         }
     }
@@ -348,11 +350,10 @@ impl Scheduler {
         let result = {
             let mut f = t.run.lock();
             let plugin = t.handle.plugin();
-            self.timing
-                .measure(plugin, exec, || catch_unwind(AssertUnwindSafe(|| (f)(&cx))))
+            self.timing.measure(plugin, exec, || (f)(&cx))
         };
-        if result.is_err() {
-            tracing::error!("a plugin task panicked and was cancelled");
+        if let Err(panic) = result {
+            tracing::error!("a plugin task panicked and was cancelled: {panic}");
             t.handle.cancel();
         }
         match t.period {
@@ -423,8 +424,9 @@ impl Scheduler {
 }
 
 fn retire(t: &Task) {
-    if let Some(f) = t.retired.lock().take() {
-        f();
+    let call = t.retired.lock().take();
+    if let Some(Err(panic)) = call.map(|f| f()) {
+        tracing::error!("a plugin panicked in the retired callback of a task: {panic}");
     }
 }
 
@@ -485,9 +487,10 @@ mod tests {
             target: TaskTarget::Entity(EntityId::from_raw(7)),
             due: Due::Tick(1),
             period: None,
-            run: Arc::new(Mutex::new(Box::new(|_| panic!("the entity is gone")))),
+            run: Arc::new(Mutex::new(Box::new(|_| unreachable!("the entity is gone")))),
             retired: Arc::new(Mutex::new(Some(Box::new(move || {
                 counter.fetch_add(1, Ordering::Relaxed);
+                Ok(())
             })))),
         });
         for now in 0..6 {

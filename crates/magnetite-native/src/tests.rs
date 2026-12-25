@@ -1,4 +1,4 @@
-use super::Runtime;
+use super::{Runtime, Stage};
 use magnetite_api::Result;
 use magnetite_api::command::{
     ArgumentType, CommandRegistry, CommandSource, SourceKind, argument, literal,
@@ -8,7 +8,7 @@ use magnetite_api::event::{Event, EventBus, EventInfo, EventPriority, EventRegis
 use magnetite_api::key::Key;
 use magnetite_api::packet::PacketHooks;
 use magnetite_api::plugin::{PluginId, PluginStats};
-use magnetite_api::scheduler::SchedulerBackend;
+use magnetite_api::scheduler::{AsyncScheduler, GlobalScheduler, SchedulerBackend, Ticks};
 use magnetite_api::server::{Server, ServerSettings, ServerVersion};
 use magnetite_api::text::Component;
 use magnetite_api::tick::ExecutionContext;
@@ -16,6 +16,7 @@ use magnetite_api::tile::{TileGeometry, TileInfo};
 use magnetite_api::world::{BlockRegistry, Location, WorldHandle, WorldId};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 use uuid::Uuid;
 
 const PLUGIN: PluginId = PluginId::from_raw(1);
@@ -114,6 +115,49 @@ fn a_panicking_command_fails_alone() -> Result<()> {
         .register(PLUGIN, literal("fine").executes(|_| Ok(3)))?;
     assert!(rt.cmds.dispatch(&Console, "broken").is_err());
     assert_eq!(rt.cmds.dispatch(&Console, "fine").ok(), Some(3));
+    Ok(())
+}
+
+#[test]
+fn a_panicking_listener_or_task_stops_nobody_else() -> Result<()> {
+    struct Hit(u32);
+    impl Event for Hit {
+        const INFO: EventInfo = EventInfo::custom("Hit", false);
+    }
+    let rt = Runtime::new(TileGeometry::default());
+    let server: Arc<dyn Server> = Arc::new(Empty);
+    rt.attach(&server);
+    let events = EventRegistry::new(rt.bus.clone(), PLUGIN);
+    events.listen::<Hit>(EventPriority::Low, |_, _| panic!("broken"))?;
+    events.listen_serial::<Hit>(EventPriority::Normal, |_, _| panic!("broken"))?;
+    events.listen::<Hit>(EventPriority::High, |hit, _| hit.0 += 1)?;
+    let mut hit = Hit(0);
+    events.call(&mut hit)?;
+    events.call(&mut hit)?;
+    assert_eq!(hit.0, 2);
+    let tasks = GlobalScheduler::new(rt.sched.clone(), PLUGIN);
+    let ran = Arc::new(AtomicU32::new(0));
+    let count = ran.clone();
+    let broken = tasks.run_at_fixed_rate(Ticks::ZERO, Ticks::ONE, |_| panic!("broken"))?;
+    tasks.run(move |_| {
+        count.fetch_add(1, Ordering::Relaxed);
+    })?;
+    rt.sched.run_stage(Stage::Global, &*server);
+    assert!(broken.is_cancelled());
+    assert_eq!(ran.load(Ordering::Relaxed), 1);
+    Ok(())
+}
+
+#[test]
+fn delays_without_an_end_are_taken() -> Result<()> {
+    let rt = Runtime::new(TileGeometry::default());
+    let late = GlobalScheduler::new(rt.sched.clone(), PLUGIN);
+    late.run_delayed(Ticks::new(u64::MAX), |_| panic!("too early"))?;
+    let pool = AsyncScheduler::new(rt.sched.clone(), PLUGIN);
+    pool.run_delayed(Duration::MAX, |_| panic!("too early"))?;
+    rt.tick.store(5, Ordering::Relaxed);
+    rt.sched.run_stage(Stage::Global, &Empty);
+    assert_eq!(rt.sched.count(PLUGIN), 2);
     Ok(())
 }
 

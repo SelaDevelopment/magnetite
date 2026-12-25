@@ -49,6 +49,12 @@ pub enum Error {
     /// A plugin defined failure.
     #[error("{0}")]
     Plugin(String),
+    /// Plugin code panicked.
+    #[error("the plugin panicked: {0}")]
+    Panicked(#[from] Panicked),
+    /// The server failed inside a call and logged why.
+    #[error("the server failed in this call")]
+    ServerFault,
     /// Any other error.
     #[error(transparent)]
     Other(Box<dyn std::error::Error + Send + Sync>),
@@ -65,6 +71,14 @@ impl Error {
         Error::Other(Box::new(error))
     }
 }
+
+/// A panic of plugin code with its message.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct Panicked(pub String);
+
+/// What plugin code hands the server. A panic never leaves the plugin as a panic.
+pub type Ran<T = ()> = std::result::Result<T, Panicked>;
 
 /// Result with the API error as default.
 pub type Result<T, E = Error> = std::result::Result<T, E>;

@@ -10,7 +10,8 @@ use serde::de::DeserializeOwned;
 use crate::command::CommandNode;
 use crate::error::Result;
 use crate::event::{EventRegistry, ListenerRegistration};
-use crate::packet::{PacketFilter, PacketListener};
+use crate::guard::{Held, guard};
+use crate::packet::{PacketFilter, PacketHandler, PacketListener};
 use crate::scheduler::{
     AsyncScheduler, EntityScheduler, GlobalScheduler, MainWindowScheduler, TileScheduler,
 };
@@ -151,6 +152,29 @@ pub trait Plugin: Send + 'static {
     fn on_disable(&mut self, _ctx: &PluginContext) -> Result<()> {
         Ok(())
     }
+}
+
+// A plugin whose panics come back as errors.
+struct Guarded<P>(Held<P>);
+
+impl<P: Plugin> Plugin for Guarded<P> {
+    fn on_load(&mut self, ctx: &PluginContext) -> Result<()> {
+        guard(|| self.0.get_mut().on_load(ctx))?
+    }
+
+    fn on_enable(&mut self, ctx: &PluginContext) -> Result<()> {
+        guard(|| self.0.get_mut().on_enable(ctx))?
+    }
+
+    fn on_disable(&mut self, ctx: &PluginContext) -> Result<()> {
+        guard(|| self.0.get_mut().on_disable(ctx))?
+    }
+}
+
+/// Builds a plugin for the server. Used by the macro.
+pub fn build<P: Plugin>(constructor: impl FnOnce() -> P) -> Result<Box<dyn Plugin>> {
+    let plugin = guard(constructor)?;
+    Ok(Box::new(Guarded(Held::new(plugin))))
 }
 
 /// Log severity.
@@ -329,7 +353,7 @@ impl PluginContext {
     ) -> Result<ListenerRegistration> {
         self.server
             .packets()
-            .register(self.id, filter, Box::new(listener))
+            .register(self.id, filter, PacketHandler::new(listener))
     }
 
     /// Loads config.toml from the data folder.
@@ -673,9 +697,9 @@ macro_rules! magnetite_plugin {
         #[doc(hidden)]
         #[allow(unsafe_code)]
         #[unsafe(no_mangle)]
-        pub fn __magnetite_plugin_create() -> ::std::boxed::Box<dyn $crate::plugin::Plugin> {
-            let plugin: $plugin = $constructor;
-            ::std::boxed::Box::new(plugin)
+        pub fn __magnetite_plugin_create()
+        -> $crate::Result<::std::boxed::Box<dyn $crate::plugin::Plugin>> {
+            $crate::plugin::build::<$plugin>(|| $constructor)
         }
     };
 }
@@ -710,7 +734,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Alice", "Bob"]
         );
-        let _plugin: Box<dyn Plugin> = __magnetite_plugin_create();
+        assert!(__magnetite_plugin_create().is_ok());
     }
 
     #[test]
@@ -746,5 +770,38 @@ mod tests {
     #[test]
     fn stamp_layout_is_fixed() {
         assert_eq!(std::mem::size_of::<AbiStamp>(), 96);
+    }
+
+    #[test]
+    fn panics_of_a_plugin_come_back_as_errors() {
+        struct Broken;
+        impl Plugin for Broken {
+            fn on_load(&mut self, _ctx: &PluginContext) -> Result<()> {
+                panic!("load")
+            }
+            fn on_enable(&mut self, _ctx: &PluginContext) -> Result<()> {
+                panic!("enable")
+            }
+            fn on_disable(&mut self, _ctx: &PluginContext) -> Result<()> {
+                panic!("disable")
+            }
+        }
+        let ctx = PluginContext::new(
+            PluginId::from_raw(1),
+            PluginDescriptor::new("broken", "1.0.0"),
+            Arc::new(crate::test_support::NullServer),
+            PathBuf::new(),
+            Logger::stderr("broken"),
+        );
+        let text = |r: Result<()>| r.unwrap_err().to_string();
+        let mut plugin = build(|| Broken).ok().unwrap();
+        assert_eq!(text(plugin.on_load(&ctx)), "the plugin panicked: load");
+        assert_eq!(text(plugin.on_enable(&ctx)), "the plugin panicked: enable");
+        assert_eq!(
+            text(plugin.on_disable(&ctx)),
+            "the plugin panicked: disable"
+        );
+        let made = build::<Broken>(|| panic!("constructor"));
+        assert_eq!(text(made.map(|_| ())), "the plugin panicked: constructor");
     }
 }

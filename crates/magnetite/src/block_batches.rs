@@ -445,9 +445,8 @@ impl Game {
     /// Tells Rust plugins about the batches that landed.
     pub(crate) fn finish_batches(&mut self) {
         for (call, report) in self.host.batches.take_calls() {
-            let run = std::panic::AssertUnwindSafe(|| call(report));
-            if std::panic::catch_unwind(run).is_err() {
-                tracing::error!("a plugin panicked after a block batch");
+            if let Err(panic) = call(report) {
+                tracing::error!("a plugin panicked after a block batch: {panic}");
             }
         }
     }

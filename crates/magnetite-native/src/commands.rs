@@ -10,7 +10,6 @@ use magnetite_api::world::{BlockPos, Vec3};
 use magnetite_api::{Error, Result};
 use parking_lot::RwLock;
 use std::collections::HashMap;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -103,15 +102,45 @@ impl CommandTable {
             server: &*server,
             resolver: self.resolver.get(),
         };
-        if root.node.can_use(source) {
-            let asked = catch_unwind(AssertUnwindSafe(|| {
-                candidates(&root.node, line, space + 1, source, &env, &mut out);
-            }));
-            if asked.is_err() {
-                tracing::error!("a plugin panicked while it completed /{line}");
-            }
+        if may_use(&root.node, source) {
+            candidates(&root.node, line, space + 1, source, &env, &mut out);
         }
         out
+    }
+
+    /// Runs a command line as a source.
+    pub fn dispatch(&self, source: &dyn CommandSource, line: &str) -> CommandResult {
+        let line = line.trim_start().trim_start_matches('/');
+        let label = first_word(line).to_ascii_lowercase();
+        let root = self
+            .root(&label)
+            .ok_or_else(|| CommandError::syntax("Unknown command"))?;
+        let server = self
+            .server
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| CommandError::new("The server is not ready"))?;
+        let rest = line[label.len()..].trim_start();
+        if !may_use(&root.node, source) {
+            return Err(CommandError::permission());
+        }
+        let mut args = HashMap::new();
+        let env = Env {
+            server: &*server,
+            resolver: self.resolver.get(),
+        };
+        let found = walk(&root.node, rest, source, &env, &mut args)?;
+        let Some(exec) = found else {
+            return Err(CommandError::syntax(format!(
+                "Incomplete or unknown command, usage: /{}",
+                root.node.usage()
+            )));
+        };
+        let cx = CommandContext::new(source, &*server, line, args);
+        exec(&cx).unwrap_or_else(|panic| {
+            tracing::error!("a plugin panicked in the command {label}: {panic}");
+            Err(CommandError::new("The command failed"))
+        })
     }
 
     // The command with a label.
@@ -126,6 +155,15 @@ impl CommandTable {
         self.roots.write().retain(|r| r.plugin != plugin);
         self.generation.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+/// True if a source may use a node. A check that panics refuses.
+pub fn may_use(node: &CommandNode, source: &dyn CommandSource) -> bool {
+    node.check(source).unwrap_or_else(|panic| {
+        let name = node.name();
+        tracing::error!("a plugin panicked while it checked who may use {name}: {panic}");
+        false
+    })
 }
 
 fn first_word(line: &str) -> &str {
@@ -179,38 +217,8 @@ impl CommandRegistry for CommandTable {
         removed
     }
 
-    fn dispatch(&self, source: &dyn CommandSource, line: &str) -> CommandResult {
-        let line = line.trim_start().trim_start_matches('/');
-        let label = first_word(line).to_ascii_lowercase();
-        let root = self
-            .root(&label)
-            .ok_or_else(|| CommandError::syntax("Unknown command"))?;
-        let server = self
-            .server
-            .get()
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| CommandError::new("The server is not ready"))?;
-        let rest = line[label.len()..].trim_start();
-        if !root.node.can_use(source) {
-            return Err(CommandError::permission());
-        }
-        let mut args = HashMap::new();
-        let env = Env {
-            server: &*server,
-            resolver: self.resolver.get(),
-        };
-        let found = walk(&root.node, rest, source, &env, &mut args)?;
-        let Some(exec) = found else {
-            return Err(CommandError::syntax(format!(
-                "Incomplete or unknown command, usage: /{}",
-                root.node.usage()
-            )));
-        };
-        let cx = CommandContext::new(source, &*server, line, args);
-        catch_unwind(AssertUnwindSafe(|| exec(&cx))).unwrap_or_else(|_| {
-            tracing::error!("a plugin panicked in the command {label}");
-            Err(CommandError::new("The command failed"))
-        })
+    fn run(&self, source: &dyn CommandSource, line: &str) -> CommandResult {
+        self.dispatch(source, line)
     }
 }
 
@@ -226,7 +234,7 @@ fn candidates(
     out: &mut Vec<(usize, String)>,
 ) {
     let typed = &line[at..];
-    for child in node.children().iter().filter(|c| c.can_use(source)) {
+    for child in node.children().iter().filter(|c| may_use(c, source)) {
         let left = match child.kind() {
             NodeKind::Literal(_) => {
                 let (w, left) = word(typed);
@@ -246,8 +254,12 @@ fn candidates(
         } else if let Some(provider) = child.suggestion_provider() {
             let start = typed.to_lowercase();
             let fits = |c: &String| c.to_lowercase().starts_with(&start);
-            let found = provider(source, typed).into_iter().filter(fits);
-            out.extend(found.map(|c| (at, c)));
+            match provider(source, typed) {
+                Ok(found) => out.extend(found.into_iter().filter(fits).map(|c| (at, c))),
+                Err(panic) => {
+                    tracing::error!("a plugin panicked while it completed /{line}: {panic}");
+                }
+            }
         }
     }
 }
@@ -290,7 +302,7 @@ fn walk(
         let Some((left, value)) = attempt else {
             continue;
         };
-        if !child.can_use(source) {
+        if !may_use(child, source) {
             denied = true;
             continue;
         }

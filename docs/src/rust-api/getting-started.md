@@ -87,7 +87,7 @@ Exported symbols, also listed in plugin::symbols:
 __MAGNETITE_PLUGIN_ABI          static AbiStamp, read first
 __MAGNETITE_PLUGIN_DESCRIPTOR   static PluginDescriptor
 __magnetite_plugin_memory       takes the memory functions of the server
-__magnetite_plugin_create       builds the boxed plugin
+__magnetite_plugin_create       builds the boxed plugin or gives the error of its constructor
 ```
 
 ## ABI lock
@@ -109,3 +109,4 @@ Native plugins load when `native_plugins = true` in magnetite.toml, which is the
 - Deny unsafe_code instead of forbidding it. The macro allows it on its exported items.
 - Log with ctx.logger. Global tracing or log subscribers do not cross the library boundary.
 - A panic in on_load or on_enable disables the plugin. A panic in a listener is logged and a panicking task is cancelled, and the plugin stays enabled. A panicking command fails with an error and the plugin stays enabled.
+- Keep the default `panic = "unwind"`. With `panic = "abort"` any panic of the plugin ends the whole server.

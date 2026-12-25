@@ -3,6 +3,8 @@ use std::fmt;
 
 use bitflags::bitflags;
 
+use crate::error::Ran;
+use crate::guard::{Held, guard};
 use crate::world::{BlockPos, BlockState, ChunkPos, WorldId};
 
 bitflags! {
@@ -55,7 +57,7 @@ impl BatchOp {
 }
 
 /// Callback run once a batch is applied.
-pub type BatchCallback = Box<dyn FnOnce(BatchReport) + Send>;
+pub type BatchCallback = Box<dyn FnOnce(BatchReport) -> Ran + Send>;
 
 /// A bulk block edit for one world.
 pub struct BlockBatch {
@@ -108,7 +110,14 @@ impl BlockBatch {
 
     /// Runs a callback in the first main window after the whole batch was applied.
     pub fn on_complete(mut self, callback: impl FnOnce(BatchReport) + Send + 'static) -> Self {
-        self.on_complete = Some(Box::new(callback));
+        let mut slot = Held::new(callback);
+        self.on_complete = Some(Box::new(move |report| {
+            guard(|| {
+                if let Some(callback) = slot.take() {
+                    callback(report);
+                }
+            })
+        }));
         self
     }
 
@@ -223,9 +232,18 @@ mod tests {
     }
 
     #[test]
-    fn callback_is_taken_once() {
-        let mut batch = BlockBatch::new(WorldId::from_raw(0)).on_complete(|_| {});
-        assert!(batch.take_on_complete().is_some());
+    fn callback_is_taken_once_and_hands_over_its_panic() {
+        let world = WorldId::from_raw(0);
+        let mut batch = BlockBatch::new(world).on_complete(|r| panic!("batch {}", r.batch_id));
+        let report = BatchReport {
+            batch_id: 6,
+            blocks_changed: 0,
+            blocks_skipped: 0,
+            chunks_touched: 0,
+            tick: 0,
+        };
+        let done = batch.take_on_complete().map(|call| call(report));
+        assert_eq!(done, Some(Err(crate::Panicked("batch 6".into()))));
         assert!(batch.take_on_complete().is_none());
         assert!(batch.is_empty());
     }

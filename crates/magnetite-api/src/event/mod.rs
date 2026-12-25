@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use bitflags::bitflags;
 
-use crate::error::Result;
+use crate::error::{Ran, Result};
+use crate::guard::{Held, guard};
 use crate::plugin::PluginId;
 use crate::server::Server;
 use crate::tick::{Affinity, ExecutionContext, Phase};
@@ -250,10 +251,10 @@ impl<'a> EventContext<'a> {
 }
 
 /// Type erased inline listener body.
-pub type InlineHandler = Box<dyn Fn(&mut dyn Any, &EventContext<'_>) + Send + Sync>;
+pub type InlineHandler = Box<dyn Fn(&mut dyn Any, &EventContext<'_>) -> Ran + Send + Sync>;
 
 /// Type erased Server thread listener body.
-pub type SerialHandler = Box<dyn FnMut(&mut dyn Any, &EventContext<'_>) + Send>;
+pub type SerialHandler = Box<dyn FnMut(&mut dyn Any, &EventContext<'_>) -> Ran + Send>;
 
 /// A type erased listener body.
 pub enum ErasedHandler {
@@ -360,11 +361,14 @@ impl EventRegistry {
     ) -> Result<ListenerRegistration> {
         let options = options.into();
         let skip = options.ignore_cancelled;
+        let handler = Held::new(handler);
         let body: InlineHandler = Box::new(move |event, cx| {
             let event = cast_event::<E>(event);
-            if !(skip && event.is_cancelled()) {
-                handler(event, cx);
-            }
+            guard(|| {
+                if !(skip && event.is_cancelled()) {
+                    handler.get()(event, cx);
+                }
+            })
         });
         self.register::<E>(options, ErasedHandler::Inline(body))
     }
@@ -373,15 +377,18 @@ impl EventRegistry {
     pub fn listen_serial<E: Event>(
         &self,
         options: impl Into<ListenerOptions>,
-        mut handler: impl FnMut(&mut E, &EventContext<'_>) + Send + 'static,
+        handler: impl FnMut(&mut E, &EventContext<'_>) + Send + 'static,
     ) -> Result<ListenerRegistration> {
         let options = options.into();
         let skip = options.ignore_cancelled;
+        let mut handler = Held::new(handler);
         let body: SerialHandler = Box::new(move |event, cx| {
             let event = cast_event::<E>(event);
-            if !(skip && event.is_cancelled()) {
-                handler(event, cx);
-            }
+            guard(|| {
+                if !(skip && event.is_cancelled()) {
+                    handler.get_mut()(event, cx);
+                }
+            })
         });
         self.register::<E>(options, ErasedHandler::ServerThread(body))
     }
@@ -489,5 +496,29 @@ mod tests {
             EventPriority::ALL.map(|p| p.java_name()).join(","),
             "LOWEST,LOW,NORMAL,HIGH,HIGHEST,MONITOR"
         );
+    }
+
+    #[test]
+    fn a_panic_of_a_listener_is_handed_to_the_bus() {
+        let bus = Arc::new(RecordingBus::default());
+        let events = EventRegistry::new(bus.clone(), PluginId::from_raw(1));
+        let fired = |inline: bool| {
+            let options = EventPriority::Normal;
+            let added = if inline {
+                events.listen::<Ping>(options, |_, _| panic!("inline"))
+            } else {
+                events.listen_serial::<Ping>(options, |_, _| panic!("serial"))
+            };
+            added.unwrap();
+            let mut ping = Ping {
+                hits: 0,
+                cancelled: false,
+            };
+            let failed = events.call(&mut ping).unwrap_err();
+            bus.clear();
+            failed.to_string()
+        };
+        assert_eq!(fired(true), "the plugin panicked: inline");
+        assert_eq!(fired(false), "the plugin panicked: serial");
     }
 }

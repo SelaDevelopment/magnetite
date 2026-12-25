@@ -12,7 +12,7 @@ use magnetite_api::event::{
 };
 use magnetite_api::key::Key;
 use magnetite_api::packet::{
-    ConnectionId, ConnectionState, PacketDirection, PacketFilter, PacketHooks, PacketListener,
+    ConnectionId, ConnectionState, PacketDirection, PacketFilter, PacketHandler, PacketHooks,
     RawPacket,
 };
 use magnetite_api::plugin::{PluginId, PluginStats};
@@ -28,10 +28,11 @@ use magnetite_api::world::{
 use magnetite_api::{Error, Result, Uuid};
 use magnetite_jvm::Host;
 pub(crate) use magnetite_native::Stage;
-use magnetite_native::{Band, Runtime};
+use magnetite_native::{Band, Runtime, may_use};
 use magnetite_text::Component;
 use parking_lot::Mutex;
 use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
@@ -163,6 +164,11 @@ pub(crate) fn from_text(c: &Component) -> ApiComponent {
     out
 }
 
+/// Runs server code a Rust plugin called. A panic of the server may not cross plugin code.
+pub(crate) fn served<T>(call: impl FnOnce() -> T) -> Result<T> {
+    catch_unwind(AssertUnwindSafe(call)).map_err(|_| Error::ServerFault)
+}
+
 // Players.
 
 struct NativePlayer {
@@ -177,7 +183,8 @@ struct NativePlayer {
 
 impl NativePlayer {
     fn state(&self, f: usize) -> Option<i64> {
-        self.host.player_state(self.id).map(|s| s[f])
+        let state = served(|| self.host.player_state(self.id)).ok()?;
+        state.map(|s| s[f])
     }
 
     fn dim(&self) -> u8 {
@@ -509,7 +516,7 @@ struct PacketListenerEntry {
     id: u64,
     plugin: PluginId,
     filter: PacketFilter,
-    listener: Box<dyn PacketListener>,
+    listener: PacketHandler,
 }
 
 // A packet as it goes over the wire.
@@ -595,9 +602,8 @@ impl Packets {
             if !l.filter.matches(direction, ConnectionState::Play, id) {
                 continue;
             }
-            let run = std::panic::AssertUnwindSafe(|| l.listener.on_packet(&mut event));
-            if std::panic::catch_unwind(run).is_err() {
-                tracing::error!("a plugin packet listener panicked");
+            if let Err(panic) = l.listener.run(&mut event) {
+                tracing::error!("a plugin packet listener panicked: {panic}");
             }
         }
         if event.is_cancelled() {
@@ -646,7 +652,7 @@ impl PacketHooks for Packets {
         &self,
         plugin: PluginId,
         filter: PacketFilter,
-        listener: Box<dyn PacketListener>,
+        listener: PacketHandler,
     ) -> Result<magnetite_api::event::ListenerRegistration> {
         if filter.state().is_some_and(|s| s != ConnectionState::Play) {
             return Err(Error::Unsupported("packet listeners before the play state"));
@@ -1018,13 +1024,16 @@ pub(crate) fn set_block_in_task(dim: u8, pos: [i32; 3], state: u32) -> Result<()
             "the block is outside the build height".into(),
         ));
     }
-    // Safe because the pointers stay valid while the task runs.
-    let (lease, out) = unsafe { (&mut *t.lease, &mut *t.out) };
-    let seed = t.tick.wrapping_mul(0x9e37_79b9);
-    let mut level = crate::blocks::GameLevel::new(lease, t.info, seed, out);
-    let flags = magnetite_block::flags::ALL_IMMEDIATE;
-    let same = magnetite_block::Level::block(&level, pos) == state;
-    if same || magnetite_block::set_block(&mut level, pos, state, flags) {
+    let set = served(|| {
+        // Safe because the pointers stay valid while the task runs.
+        let (lease, out) = unsafe { (&mut *t.lease, &mut *t.out) };
+        let seed = t.tick.wrapping_mul(0x9e37_79b9);
+        let mut level = crate::blocks::GameLevel::new(lease, t.info, seed, out);
+        let flags = magnetite_block::flags::ALL_IMMEDIATE;
+        magnetite_block::Level::block(&level, pos) == state
+            || magnetite_block::set_block(&mut level, pos, state, flags)
+    })?;
+    if set {
         Ok(())
     } else {
         Err(Error::InvalidArgument(
@@ -1169,10 +1178,10 @@ impl NativeHost {
         let weak = Arc::downgrade(&server);
         rt.cmds
             .set_resolver(Box::new(move |text, source, players_only, single| {
-                weak.upgrade()
-                    .map_or(magnetite_native::Resolved::Unavailable, |s| {
-                        s.resolve_selector(text, source, players_only, single)
-                    })
+                let found = weak.upgrade().and_then(|s| {
+                    served(|| s.resolve_selector(text, source, players_only, single)).ok()
+                });
+                found.unwrap_or(magnetite_native::Resolved::Unavailable)
             }));
         let dyn_server: Arc<dyn Server> = server.clone();
         rt.attach(&dyn_server);
@@ -1434,7 +1443,6 @@ impl NativeHost {
 
     // Runs a native command line and tells the sender what went wrong.
     fn dispatch(self: &Arc<Self>, source: &Source, line: &str) -> bool {
-        use magnetite_api::command::CommandRegistry;
         let _guard = self.enter(ExecutionContext::MainWindow);
         match self.rt.cmds.dispatch(source, line) {
             Ok(_) => true,
@@ -1489,7 +1497,7 @@ impl NativeHost {
         };
         self.command_roots()
             .into_iter()
-            .filter(|r| asked(r) && r.node.can_use(&sender))
+            .filter(|r| asked(r) && may_use(&r.node, &sender))
             .map(line)
             .collect()
     }
@@ -1502,7 +1510,7 @@ impl NativeHost {
         let console = self.sender(None);
         self.command_roots()
             .into_iter()
-            .filter(|r| r.node.can_use(&console))
+            .filter(|r| may_use(&r.node, &console))
             .flat_map(|r| r.labels)
             .collect()
     }
@@ -1989,7 +1997,7 @@ fn add_node(
         kind,
     });
     let mut children = Vec::new();
-    for c in node.children().iter().filter(|c| c.can_use(source)) {
+    for c in node.children().iter().filter(|c| may_use(c, source)) {
         children.push(add_node(nodes, c, c.name(), source));
         if matches!(c.kind(), NodeKind::Literal(_)) {
             for alias in c.aliases() {
@@ -2008,7 +2016,7 @@ pub(crate) fn merge_commands(
     source: &dyn CommandSource,
 ) {
     let root = packet.root as usize;
-    for r in roots.iter().filter(|r| r.node.can_use(source)) {
+    for r in roots.iter().filter(|r| may_use(&r.node, source)) {
         for label in &r.labels {
             // A label can only appear once at the top of the tree.
             let taken = packet.nodes[root].children.iter().position(|&c| {

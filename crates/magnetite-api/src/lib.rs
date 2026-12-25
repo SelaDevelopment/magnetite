@@ -15,6 +15,7 @@ pub mod entity;
 pub mod error;
 /// Typed events, priorities and listeners.
 pub mod event;
+mod guard;
 /// Namespaced keys.
 pub mod key;
 /// Raw packet hooks.
@@ -41,14 +42,14 @@ pub mod world;
 #[cfg(test)]
 mod test_support;
 
-pub use error::{Error, Result};
+pub use error::{Error, Panicked, Ran, Result};
 pub use uuid::Uuid;
 
 /// Version of this crate.
 pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// API revision. Bumped on any change that affects plugin binaries.
-pub const API_REVISION: u32 = 5;
+pub const API_REVISION: u32 = 6;
 
 /// Minecraft version the server speaks.
 pub const MINECRAFT_VERSION: &str = "26.4.1";
