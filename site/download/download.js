@@ -92,7 +92,39 @@ async function fetchReleases() {
   return slim;
 }
 
-function parseBuilds(releases) {
+async function fetchHistory() {
+  try {
+    const response = await fetch("history.json", { cache: "no-cache" });
+    return response.ok ? await response.json() : [];
+  } catch {
+    // The builds on GitHub show without it.
+    return [];
+  }
+}
+
+// Builds without a release keep their place in the list but have no downloads.
+function addHistory(versions, history) {
+  const newest = new Map();
+  for (const [version, builds] of versions) newest.set(version, Math.max(...builds.map((b) => b.number)));
+  for (const entry of history) {
+    const [, version, digits] = BUILD_TAG.exec(entry.tag) || [];
+    const builds = versions.get(version);
+    const number = Number(digits);
+    if (!builds || number > newest.get(version) || builds.some((b) => b.number === number)) continue;
+    builds.push({
+      version,
+      number,
+      tag: entry.tag,
+      date: new Date(entry.date),
+      page: `https://github.com/${REPO}/tree/${entry.tag}`,
+      commit: entry.commit,
+      files: {},
+      changes: entry.changes,
+    });
+  }
+}
+
+function parseBuilds(releases, history) {
   const versions = new Map();
   for (const release of releases) {
     const match = BUILD_TAG.exec(release.tag_name);
@@ -126,6 +158,7 @@ function parseBuilds(releases) {
     if (!versions.has(build.version)) versions.set(build.version, []);
     versions.get(build.version).push(build);
   }
+  addHistory(versions, history);
   for (const builds of versions.values()) builds.sort((a, b) => b.number - a.number);
   return new Map([...versions].sort((a, b) => compareVersions(b[0], a[0])));
 }
@@ -336,7 +369,7 @@ function render(versions) {
 async function main() {
   document.getElementById("status").hidden = false;
   try {
-    const versions = parseBuilds(await fetchReleases());
+    const versions = parseBuilds(...(await Promise.all([fetchReleases(), fetchHistory()])));
     if (versions.size === 0) {
       showStatus("No builds have been published yet.", true);
       return;

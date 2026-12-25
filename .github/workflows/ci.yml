@@ -134,4 +134,5 @@ jobs:
     if: startsWith(github.ref, 'refs/heads/ver/')
     permissions:
       contents: write
+      actions: write
     uses: ./.github/workflows/release.yml

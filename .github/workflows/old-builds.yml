@@ -1,0 +1,38 @@
+name: Old builds
+
+# Keeps the releases of the newest builds of every Minecraft version and deletes the others.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  delete:
+    name: Delete old builds
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      # The tags stay because build numbers and the history on the site come from them.
+      - name: Delete releases and update the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          KEEP: 10
+        run: |
+          old=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' \
+            | sed -nE 's/^([0-9.]+)-build\.([0-9]+)$/\1 \2/p' \
+            | sort -k1,1 -k2,2nr \
+            | awk -v keep="$KEEP" 'seen[$1]++ >= keep { print $1 "-build." $2 }')
+          if [ -z "$old" ]; then
+            echo "No version has more than $KEEP builds."
+            exit 0
+          fi
+          for tag in $old; do
+            gh release delete "$tag" --yes
+          done
+          gh workflow run pages.yml --ref "$DEFAULT_BRANCH"

@@ -36,7 +36,7 @@ The [compatibility page](https://magnetite.rishon.systems/plugins/compatibility.
 
 ## Running a server
 
-Download the zip for your platform from the [download page](https://magnetite.rishon.systems/download/), unzip it into an empty folder and run `start.bat` on Windows or `start.sh` on Linux. Every push to a version branch, such as `ver/26.4.1`, publishes the next numbered build of that version once all checks pass, and older builds stay available.
+Download the zip for your platform from the [download page](https://magnetite.rishon.systems/download/), unzip it into an empty folder and run `start.bat` on Windows or `start.sh` on Linux. Every push to a version branch, such as `ver/26.4.1`, publishes the next numbered build of that version once all checks pass, and the newest 10 builds of each version can be downloaded.
 
 The binary carries the plugin bridge and unpacks it into `libraries` once you accept the EULA in `eula.txt`. Settings live in `magnetite.toml`, which the server writes on first start. Plugins go in `plugins`.
 

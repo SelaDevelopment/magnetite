@@ -22,13 +22,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # Commits that only touch docs publish nothing.
+      # Commits that only touch docs, the site or workflows publish nothing.
       - id: log
         run: |
           version="${GITHUB_REF_NAME#ver/}"
           last=$(git tag -l "$version-build.*" | sed 's/.*-build\.//' | sort -n | tail -1)
           code=true
-          if [ -n "$last" ] && [ -z "$(git log -1 --format=%h "$version-build.$last..$GITHUB_SHA" -- . ':(exclude,glob)**/*.md' ':(exclude)docs')" ]; then
+          if [ -n "$last" ] && [ -z "$(git log -1 --format=%h "$version-build.$last..$GITHUB_SHA" -- . ':(exclude,glob)**/*.md' ':(exclude)docs' ':(exclude)site' ':(exclude).github')" ]; then
             code=false
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -149,3 +149,11 @@ jobs:
           fi
           gh release create "$version-build.$build" dist/*.zip --target "$GITHUB_SHA" \
             --title "Magnetite $version build $build" --notes "$notes" --latest="$latest"
+
+  old-builds:
+    name: Old builds
+    needs: publish
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/old-builds.yml

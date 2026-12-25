@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://api.fontshare.com; font-src https://cdn.fontshare.com; img-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://api.fontshare.com; font-src https://cdn.fontshare.com; img-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Download Magnetite for Windows and Linux</title>
-  <meta name="description" content="Download Magnetite, the Minecraft server written in Rust, for Windows or Linux. Every build of every supported Minecraft version, with changes and checksums.">
+  <meta name="description" content="Download Magnetite, the Minecraft server written in Rust, for Windows or Linux. The newest builds of every supported Minecraft version, with changes and checksums.">
   <meta name="theme-color" content="#0d0d0d">
   <link rel="canonical" href="https://magnetite.rishon.systems/download/">
   <meta property="og:site_name" content="Magnetite">
   <meta property="og:title" content="Download Magnetite for Windows and Linux">
-  <meta property="og:description" content="Download Magnetite, the Minecraft server written in Rust, for Windows or Linux. Every build of every supported Minecraft version, with changes and checksums.">
+  <meta property="og:description" content="Download Magnetite, the Minecraft server written in Rust, for Windows or Linux. The newest builds of every supported Minecraft version, with changes and checksums.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://magnetite.rishon.systems/download/">
   <meta property="og:image" content="https://magnetite.rishon.systems/share.png">
@@ -56,12 +56,15 @@
 
     <section id="previous" class="block" hidden>
       <h2>Previous builds</h2>
-      <ol class="builds body" id="builds"></ol>
+      <div class="body">
+        <p>The newest 10 builds of each Minecraft version can be downloaded. Older builds stay listed with their changes.</p>
+        <ol class="builds" id="builds"></ol>
+      </div>
     </section>
   </main>
 
   <footer class="foot">
-    <p>Every build is also on <a href="https://github.com/SelaDevelopment/magnetite/releases">GitHub Releases</a>. Magnetite is free and open source under GPL-3.0. It is not an official Minecraft product and is not connected to Mojang or Microsoft.</p>
+    <p>The newest 10 builds of each version are also on <a href="https://github.com/SelaDevelopment/magnetite/releases">GitHub Releases</a>. Magnetite is free and open source under GPL-3.0. It is not an official Minecraft product and is not connected to Mojang or Microsoft.</p>
     <nav aria-label="More">
       <a href="../introduction.html">Docs</a>
       <a href="../plugins/compatibility.html">Plugin compatibility</a>

@@ -4,7 +4,7 @@ This page shows how to set up a Magnetite server on Windows or Linux, change its
 
 ## Download
 
-Each supported Minecraft version has a branch such as ver/26.4.1, and every push to it publishes the next numbered build of that version once all checks pass. The [download page](/download/) lists every build of every version. Download the zip for your platform:
+Each supported Minecraft version has a branch such as ver/26.4.1, and every push to it publishes the next numbered build of that version once all checks pass. The [download page](/download/) lists every build of every version and offers the newest 10 of each. Download the zip for your platform:
 
 | Platform | File | Start |
 |---|---|---|

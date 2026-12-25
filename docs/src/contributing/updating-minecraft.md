@@ -2,7 +2,7 @@
 
 Every Minecraft release Magnetite supports has its own branch, named `ver/<version>` such as `ver/26.4.1`. Fixes for that release land there. The newest version branch is the repository's default branch. An update starts as a new version branch cut from the newest one, and it is pushed once the checklist below passes, because every push that passes CI publishes a build.
 
-Pushing to a version branch runs CI. When every check passes, CI starts the release workflow, and when any check fails nothing is published. The release workflow checks that the branch name matches the version in the root `Cargo.toml`, builds Windows and Linux on GitHub's runners and publishes the next build of that version as a release tagged `<version>-build.<n>`, such as `26.4.1-build.4`. Its notes list the commits since the previous build. Each build has a Windows and a Linux zip, and each zip holds only the server binary and its start script. Pushes that only change docs or markdown publish no build, unless code from an earlier push that failed its checks is still unpublished. The [download page](/download/) lists every build.
+Pushing to a version branch runs CI. When every check passes, CI starts the release workflow, and when any check fails nothing is published. The release workflow checks that the branch name matches the version in the root `Cargo.toml`, builds Windows and Linux on GitHub's runners and publishes the next build of that version as a release tagged `<version>-build.<n>`, such as `26.4.1-build.4`. Its notes list the commits since the previous build. Each build has a Windows and a Linux zip, and each zip holds only the server binary and its start script. Pushes that only change docs, markdown, the site or files under `.github` publish no build, unless code from an earlier push that failed its checks is still unpublished. Each version keeps the releases of its newest 10 builds. The workflow in `.github/workflows/old-builds.yml` deletes older ones after every build and leaves their tags. The [download page](/download/) lists every build and takes the deleted ones from the tags.
 
 ## The version
 
@@ -41,4 +41,4 @@ CI and the release workflow read the version from it to download the right serve
 
 ## Fixes for an older release
 
-Fix the bug on the oldest version branch that has it, then cherry-pick the commit onto the newer branches. Each push to a version branch publishes the next build of that release once its checks pass, and earlier builds stay available.
+Fix the bug on the oldest version branch that has it, then cherry-pick the commit onto the newer branches. Each push to a version branch publishes the next build of that release once its checks pass.

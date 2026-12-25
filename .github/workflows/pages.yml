@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The sitemap takes its dates from the whole history.
+          # The sitemap and the list of builds come from the whole history.
           fetch-depth: 0
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
@@ -40,6 +40,8 @@ jobs:
       - run: mdbook build docs
       # The landing page takes the place of the book's own front page.
       - run: cp -r site/. docs/book/
+      # The download page lists builds from here once their releases are deleted.
+      - run: python3 docs/theme/builds.py docs/book/download/history.json
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
