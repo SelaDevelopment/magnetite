@@ -190,6 +190,11 @@ class OwnMobsVanillaTest {
         }
 
         @Override
+        public void strafe(float forward, float left) {
+            writes.add("strafe " + forward + " " + left);
+        }
+
+        @Override
         public void jump() {
             writes.add("jump");
         }
@@ -650,6 +655,19 @@ class OwnMobsVanillaTest {
         own.tick();
         assertTrue(animal.getNavigation().isDone());
         assertEquals(List.of("follow 5 64 5 at 1.0"), real.said());
+    }
+
+    @Test
+    void aStepAsideReachesTheMobOnce() {
+        Real real = new Real();
+        Made.Animal animal = new Made.Animal();
+        OwnEntities.Own own = Made.own(animal, real);
+        own.learn();
+        animal.getMoveControl().strafe(0.5F, -0.5F);
+        own.tick();
+        assertEquals(List.of("strafe 0.5 -0.5"), real.said());
+        own.tick();
+        assertEquals(List.of(), real.said());
     }
 
     @Test

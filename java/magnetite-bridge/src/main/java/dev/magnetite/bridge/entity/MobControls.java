@@ -66,6 +66,11 @@ public record MobControls(int id) {
                 EntityHost.bits(speed));
     }
 
+    /** Steps forward and to its left without turning. */
+    public void strafe(float forward, float left) {
+        EntityHost.action(id, EntityHost.STEER, NONE, EntityHost.bits(forward), EntityHost.bits(left));
+    }
+
     /** Jumps. */
     public void jump() {
         EntityHost.action(id, EntityHost.JUMP, NONE);

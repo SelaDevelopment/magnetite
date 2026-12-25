@@ -165,6 +165,26 @@ fn a_plugin_walks_and_jumps_a_mob_without_a_path() {
 }
 
 #[test]
+fn a_plugin_lets_a_mob_step_sideways() {
+    let (mut s, id, at) = zombie("entity-strafe");
+    s.join(0, 1, false);
+    let start = s.game.entities.get(id).expect("the zombie").pos;
+    for _ in 0..10 {
+        if let Some(e) = s.game.entities.get_mut(id) {
+            e.yaw = 0.0;
+        }
+        let args = [0.0f64, 1.0].map(|v| v.to_bits() as i64);
+        act(&mut s, id, action::STEER, &args);
+        s.tick();
+    }
+    // A mob without a turn looks to the south and has the east on its left.
+    let e = s.game.entities.get(id).expect("the zombie");
+    assert!(e.pos.x > start.x + 0.1, "from {start:?} to {:?}", e.pos);
+    assert!((e.pos.z - start.z).abs() < 0.05, "{start:?} {:?}", e.pos);
+    assert_eq!(e.pos.y, f64::from(at[1]));
+}
+
+#[test]
 fn a_strike_the_plugin_class_knows_of_does_not_ask_it_again() {
     let (mut s, id, at) = zombie("entity-strike");
     let pos = [

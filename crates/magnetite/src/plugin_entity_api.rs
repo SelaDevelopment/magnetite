@@ -814,6 +814,9 @@ fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
             e.plugin_look_at(at, dval(arg(args, 3)) as f32, dval(arg(args, 4)) as f32);
         }
         action::PATH_STOP => e.plugin_stop_path(),
+        action::STEER if args.len() == 2 => {
+            e.plugin_strafe(dval(arg(args, 0)) as f32, dval(arg(args, 1)) as f32);
+        }
         action::STEER => {
             let to = Vec3::new(dval(arg(args, 0)), dval(arg(args, 1)), dval(arg(args, 2)));
             e.plugin_steer(to, dval(arg(args, 3)));

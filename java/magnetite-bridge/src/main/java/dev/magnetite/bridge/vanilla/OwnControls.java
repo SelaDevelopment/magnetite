@@ -59,6 +59,9 @@ public final class OwnControls {
         /** Walks straight to a place. */
         void steer(Vec3 to, double speed);
 
+        /** Steps forward and to its left without turning. */
+        void strafe(float forward, float left);
+
         /** Jumps. */
         void jump();
 
@@ -81,22 +84,26 @@ public final class OwnControls {
     /** The fields that only their package sees. */
     private static final class Fields {
 
-        static final VarHandle PATH = find(PathNavigation.class, "path", Path.class);
-        static final VarHandle SPEED = find(PathNavigation.class, "speedModifier", double.class);
-        static final VarHandle GOAL = find(PathNavigation.class, "targetPos", BlockPos.class);
-        static final VarHandle WALKER = find(PathNavigation.class, "mob", Mob.class);
-        static final VarHandle HURT_AT = find(LivingEntity.class, "lastHurtByMobTimestamp", int.class);
-        static final VarHandle LEFT = find(LivingEntity.class, "useItemRemaining", int.class);
-        static final VarHandle FLUIDS = find(Entity.class, "fluidInteraction", EntityFluidInteraction.class);
-        static final VarHandle PREY = find(Mob.class, "target", LivingEntity.class);
-        static final VarHandle LOOKS = find(StandardLookControl.class, "lookAtCooldown", int.class);
-        static final VarHandle TURN = find(StandardLookControl.class, "yMaxRotSpeed", float.class);
-        static final VarHandle TILT = find(StandardLookControl.class, "xMaxRotAngle", float.class);
-        static final VarHandle JUMPS = find(JumpControl.class, "jump", boolean.class);
+        static final VarHandle PATH = find(PathNavigation.class, "path");
+        static final VarHandle SPEED = find(PathNavigation.class, "speedModifier");
+        static final VarHandle GOAL = find(PathNavigation.class, "targetPos");
+        static final VarHandle WALKER = find(PathNavigation.class, "mob");
+        static final VarHandle HURT_AT = find(LivingEntity.class, "lastHurtByMobTimestamp");
+        static final VarHandle LEFT = find(LivingEntity.class, "useItemRemaining");
+        static final VarHandle FLUIDS = find(Entity.class, "fluidInteraction");
+        static final VarHandle PREY = find(Mob.class, "target");
+        static final VarHandle LOOKS = find(StandardLookControl.class, "lookAtCooldown");
+        static final VarHandle TURN = find(StandardLookControl.class, "yMaxRotSpeed");
+        static final VarHandle TILT = find(StandardLookControl.class, "xMaxRotAngle");
+        static final VarHandle MOVES = find(MoveControl.class, "operation");
+        static final VarHandle FORWARD = find(MoveControl.class, "strafeForwards");
+        static final VarHandle LEFT_STEP = find(MoveControl.class, "strafeRight");
+        static final VarHandle JUMPS = find(JumpControl.class, "jump");
 
-        private static VarHandle find(Class<?> owner, String name, Class<?> type) {
+        private static VarHandle find(Class<?> owner, String name) {
             try {
-                return MethodHandles.privateLookupIn(owner, MethodHandles.lookup()).findVarHandle(owner, name, type);
+                return MethodHandles.privateLookupIn(owner, MethodHandles.lookup())
+                        .unreflectVarHandle(owner.getDeclaredField(name));
             } catch (ReflectiveOperationException e) {
                 throw new ExceptionInInitializerError(e);
             }
@@ -198,6 +205,9 @@ public final class OwnControls {
         MoveControl<?> move = mob.getMoveControl();
         if (move.hasWanted()) {
             real.steer(new Vec3(move.getWantedX(), move.getWantedY(), move.getWantedZ()), move.getSpeedModifier());
+            move.setWait();
+        } else if (((Enum<?>) Fields.MOVES.get(move)).name().equals("STRAFE")) {
+            real.strafe((float) Fields.FORWARD.get(move), (float) Fields.LEFT_STEP.get(move));
             move.setWait();
         }
         JumpControl jump = mob.getJumpControl();

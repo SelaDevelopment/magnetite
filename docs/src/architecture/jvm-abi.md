@@ -189,7 +189,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 105 | Mob state | entity id, key, 0 get or 1 set with a value | the value |
 | 121 | Entity read | entity id | a record of 60 longs, the first 44 laid out like the op 71 player record |
 | 122 | Entity write | entity id, field, value | none, queued outside the main window |
-| 123 | Entity action | entity id, kind, then the op 71 action format, with kinds 23 to 37 for entities. Kind 34 takes the bits of what the plugin class of the entity answers in event 347, 35 walks straight to a place with a speed, 36 jumps and 37 shoots at the entity id with a power as a mob of the type does. The attack of kind 4 takes a trailing 1 when that plugin class knows of the strike | the answer |
+| 123 | Entity action | entity id, kind, then the op 71 action format, with kinds 23 to 37 for entities. Kind 34 takes the bits of what the plugin class of the entity answers in event 347, 35 walks straight to a place with a speed or steps aside when it has only two numbers for forward and left, 36 jumps and 37 shoots at the entity id with a power as a mob of the type does. The attack of kind 4 takes a trailing 1 when that plugin class knows of the strike | the answer |
 | 124 | Entity query | entity id, kinds 0 to 12. Kind 12 answers the entity that hurt a mob last with the tick. Kind 11 does what the parent of a plugin class does while event 347 asks about the entity. It takes 1 hurt, 2 die or 4 kill, the amount, and a damage type or an empty text for the same hit, then the attacker and the entity that deals the hit | the answer |
 | 125 | Mob action | entity id, action name, arguments | the answer |
 | 126 | Mob offers | entity id, sub op get or set, merchant recipes | the recipes |

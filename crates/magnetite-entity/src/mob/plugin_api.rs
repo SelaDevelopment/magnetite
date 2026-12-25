@@ -553,6 +553,13 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Steps forward and to its left in its next tick without turning.
+    pub fn plugin_strafe(&mut self, forward: f32, left: f32) {
+        if let Some(m) = self.mob_mut() {
+            m.move_ctl.strafe(forward, left);
+        }
+    }
+
     /// Jumps in its next tick.
     pub fn plugin_jump(&mut self) {
         if let Some(m) = self.mob_mut() {

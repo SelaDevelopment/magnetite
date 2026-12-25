@@ -84,6 +84,11 @@ record LiveMob(Mob bukkit, MobControls controls) implements OwnControls.Real, Ow
     }
 
     @Override
+    public void strafe(float forward, float left) {
+        controls.strafe(forward, left);
+    }
+
+    @Override
     public void jump() {
         controls.jump();
     }

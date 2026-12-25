@@ -1,3 +1,4 @@
+use super::path::{self, PathKind};
 use crate::entity::{Entity, Level};
 use crate::math::{Vec3, mth};
 use magnetite_data::blocks;
@@ -12,7 +13,12 @@ pub(crate) enum Op {
     MoveTo,
     /// Jumping toward the wanted position.
     Jumping,
+    /// Stepping sideways without turning.
+    Strafe,
 }
+
+/// Part of its speed a mob steps sideways with.
+const STRAFE_SPEED: f64 = 0.25;
 
 /// Vanilla MoveControl.
 #[derive(Debug, Clone, Default)]
@@ -20,9 +26,18 @@ pub(crate) struct MoveControl {
     pub op: Op,
     pub wanted: Vec3,
     pub speed_mod: f64,
+    /// How much it steps forward and to its left.
+    pub aside: [f32; 2],
 }
 
 impl MoveControl {
+    /// Steps forward and to the left for a tick. Negative numbers go the other way.
+    pub fn strafe(&mut self, forward: f32, left: f32) {
+        self.op = Op::Strafe;
+        self.aside = [forward, left];
+        self.speed_mod = STRAFE_SPEED;
+    }
+
     pub fn set_wanted(&mut self, pos: Vec3, speed: f64) {
         self.wanted = pos;
         self.speed_mod = speed;
@@ -80,6 +95,7 @@ pub(crate) fn move_tick<P>(e: &mut Entity<P>, level: &impl Level) {
 pub(crate) fn walk_tick<P>(e: &mut Entity<P>, level: &impl Level) {
     let mc = e.m().move_ctl.clone();
     let base_speed = e.m().movement_speed();
+    e.m().xxa = 0.0;
     match mc.op {
         Op::MoveTo => {
             e.m().move_ctl.op = Op::Wait;
@@ -125,7 +141,35 @@ pub(crate) fn walk_tick<P>(e: &mut Entity<P>, level: &impl Level) {
                 e.m().move_ctl.op = Op::Wait;
             }
         }
+        Op::Strafe => {
+            e.m().move_ctl.op = Op::Wait;
+            let speed = (mc.speed_mod * base_speed) as f32;
+            let [forward, left] = free_step(e, level, mc.aside, speed);
+            let m = e.m();
+            m.speed = speed;
+            m.zza = forward;
+            m.xxa = left;
+        }
         Op::Wait => e.m().zza = 0.0,
+    }
+}
+
+// A step to a place it cannot stand on turns into one straight ahead.
+fn free_step<P>(e: &Entity<P>, level: &impl Level, aside: [f32; 2], speed: f32) -> [f32; 2] {
+    let [forward, left] = aside;
+    let part = speed / forward.hypot(left).max(1.0);
+    let (sin, cos) = e.yaw.to_radians().sin_cos();
+    let x = (left * cos - forward * sin) * part;
+    let z = (forward * cos + left * sin) * part;
+    let to = [
+        mth::floor(e.pos.x + f64::from(x)),
+        mth::floor(e.pos.y),
+        mth::floor(e.pos.z + f64::from(z)),
+    ];
+    if path::kind_at(level, e.dim, to) == PathKind::Walkable {
+        aside
+    } else {
+        [1.0, 0.0]
     }
 }
 
