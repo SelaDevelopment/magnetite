@@ -6,8 +6,8 @@ use magnetite_net::{
     ChunkPace, EMIT_HANDLED, Link, Out, PipeEvent, Pipelines, emit_frames, pipe_frames,
 };
 use magnetite_protocol::packets::play::{
-    ChunkBatchFinished, EntityPositionSync, KeepAlivePlay, MoveEntityPos, MoveEntityPosRot,
-    SetEntityData,
+    AddEntity, ChunkBatchFinished, EntityPositionSync, KeepAlivePlay, MoveEntityPos,
+    MoveEntityPosRot, SetEntityData,
 };
 use magnetite_protocol::types::{GameProfile, MetaValue};
 use magnetite_protocol::{Decode, Packet, read_varint};
@@ -287,6 +287,54 @@ fn far_movement_comes_later_and_at_once_when_the_player_comes_near() {
     let whole = of::<EntityPositionSync>(&got, cow);
     let last = EntityPositionSync::decode(&mut whole.last().unwrap().as_slice()).unwrap();
     assert_eq!(last.x, at);
+}
+
+#[test]
+fn a_known_chunk_sends_every_change_once() {
+    let mut c = Scene::new();
+    let first = c.cow;
+    c.step(32.0);
+    c.done();
+    let at = c.s.game.entities.get_mut(first).unwrap().pos;
+    let near = [at.x, at.y, at.z];
+    let second = c.s.game.summon("minecraft:cow", near).unwrap();
+    for _ in 0..200 {
+        c.s.ingest();
+        c.step(0.0);
+        c.done();
+        let seen = |v: &crate::view::View| v.tracks(first) && v.tracks(second);
+        if c.s.game.views.values().all(seen) {
+            break;
+        }
+    }
+    for i in 0..6 {
+        let e = c.s.game.entities.get_mut(second).unwrap();
+        e.meta.set(3, MetaValue::Boolean(i % 2 == 0));
+        let got = c.step(0.05);
+        c.done();
+        assert_eq!((moves(&got, first), moves(&got, second)), (1, 0));
+        assert_eq!(of::<SetEntityData>(&got, second).len(), 1);
+        assert_eq!(of::<SetEntityData>(&got, first).len(), 0);
+    }
+    // One more comes in while the others go on.
+    let third = c.s.game.summon("minecraft:cow", near).unwrap();
+    let got = c.step(0.05);
+    c.done();
+    assert_eq!(of::<AddEntity>(&got, third).len(), 1);
+    assert_eq!(of::<AddEntity>(&got, first).len(), 0);
+    assert_eq!(moves(&got, first), 1);
+    // One goes away.
+    c.s.game
+        .remove_entity(second, magnetite_entity::Gone::Discard);
+    let got = c.step(0.05);
+    c.done();
+    assert_eq!(moves(&got, first), 1);
+    let views = c.s.game.views.values();
+    assert!(
+        views
+            .into_iter()
+            .all(|v| v.tracks(first) && v.tracks(third) && !v.tracks(second))
+    );
 }
 
 #[test]

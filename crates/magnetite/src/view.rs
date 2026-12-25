@@ -1,4 +1,5 @@
 use crate::game::GameEntity;
+use crate::known::{Known, KnownChunks};
 use crate::pace::Every;
 use crate::sight::{Lens, Rules};
 use crate::tick_detail::{Clock, Part};
@@ -603,11 +604,14 @@ struct Group {
     range: std::ops::Range<u32>,
     // Its part of the busy list.
     busy: std::ops::Range<u32>,
-    // Smallest scaled type range of the entities that are not players.
+    // Smallest and largest scaled type range of the entities that are not players.
     min_range: i32,
+    max_range: i32,
     players: bool,
     // The box the entity positions span.
     span: [f64; 4],
+    // All packets of the chunk. None when an entity came in or has packets too long to copy.
+    all: Option<Packed>,
 }
 
 impl Group {
@@ -631,6 +635,22 @@ impl Group {
         let dz = (z - self.span[2]).abs().max((z - self.span[3]).abs());
         let r = f64::from(r);
         dx * dx + dz * dz <= r * r
+    }
+
+    // True when no entity of the chunk is in range of a viewer at x.
+    fn apart(&self, x: f64, z: f64, view_blocks: i32, player_range: Option<i32>) -> bool {
+        let mut r = self.max_range.min(view_blocks);
+        if self.players {
+            match player_range {
+                Some(p) => r = r.max(p),
+                None => return false,
+            }
+        }
+        // The nearest point of the box is at least as near as every entity in it.
+        let dx = (self.span[0] - x).max(x - self.span[1]).max(0.0);
+        let dz = (self.span[2] - z).max(z - self.span[3]).max(0.0);
+        let r = f64::from(r);
+        dx * dx + dz * dz > r * r
     }
 }
 
@@ -709,6 +729,7 @@ impl Candidates {
         for (c, i) in order {
             let s = &snapshot[i as usize];
             let at = out.list.len() as u32;
+            let start = out.bytes.len() as u32;
             let moves = Packed::copy(&s.moves, &mut out.bytes).unwrap_or_default();
             let updates = Packed::copy(&s.updates, &mut out.bytes);
             let whole = Packed::copy(&s.whole, &mut out.wholes).unwrap_or_default();
@@ -742,14 +763,25 @@ impl Candidates {
                 out.busy.push(cand);
             }
             let end = out.busy.len() as u32;
+            let own = cand.updates.filter(|_| !cand.entered).map(|u| Packed {
+                start,
+                end: out.bytes.len() as u32,
+                count: moves.count + u.count,
+            });
             // The list is sorted by chunk.
             out.chunks
                 .entry(c)
                 .and_modify(|g| {
                     g.range.end = at + 1;
                     g.min_range = g.min_range.min(range);
+                    g.max_range = g.max_range.max(cand.range);
                     g.players |= cand.range < 0;
                     g.busy.end = end;
+                    g.all = g.all.zip(own).map(|(a, b)| Packed {
+                        start: a.start,
+                        end: b.end,
+                        count: a.count + b.count,
+                    });
                     g.span = [
                         g.span[0].min(cand.x),
                         g.span[1].max(cand.x),
@@ -760,9 +792,11 @@ impl Candidates {
                 .or_insert(Group {
                     range: at..at + 1,
                     min_range: range,
+                    max_range: cand.range.max(0),
                     players: cand.range < 0,
                     busy: first..end,
                     span: [cand.x, cand.x, cand.z, cand.z],
+                    all: own,
                 });
         }
         // Some are gone from this world.
@@ -887,10 +921,12 @@ pub(crate) struct View {
     complete: bool,
     /// Tracked entity ids with the last tick they were visible.
     tracked: HashMap<i32, u64, IdBuild>,
-    // Chunks whose entities were all tracked.
-    kept: HashMap<ChunkPos, u64, IdBuild>,
-    // The dimension the kept chunks belong to.
-    kept_dim: u8,
+    // Chunks whose entities were all tracked or all out of range.
+    known: KnownChunks,
+    // The dimension the known chunks belong to.
+    known_dim: u8,
+    // Room for the packets of the next update.
+    room: usize,
     /// Players whose tab list entry the client does not have.
     pub tab_hidden: HashSet<i32, IdBuild>,
     /// Whether the client shows the scoreboard of the server.
@@ -970,8 +1006,9 @@ impl View {
             sent_version: 0,
             complete: false,
             tracked: HashMap::default(),
-            kept: HashMap::default(),
-            kept_dim: 0,
+            known: KnownChunks::default(),
+            known_dim: 0,
+            room: 0,
             tab_hidden: HashSet::default(),
             server_board: true,
             seen: Vec::new(),
@@ -1009,7 +1046,7 @@ impl View {
         self.sent_version += 1;
         self.complete = false;
         self.tracked.clear();
-        self.kept.clear();
+        self.known.clear();
     }
 
     /// Whether the client has this chunk loaded.
@@ -1054,7 +1091,7 @@ impl View {
     /// Forgets a tracked entity so the next publish spawns it again. True when it was tracked.
     pub fn untrack(&mut self, id: i32) -> bool {
         // Whole chunks are no longer known to be tracked.
-        self.kept.clear();
+        self.known.clear();
         self.tracked.remove(&id).is_some()
     }
 
@@ -1070,6 +1107,7 @@ impl View {
     fn unload(&mut self, at: ChunkPos, out: &mut Burst) {
         self.sent_version += 1;
         self.sent.remove(&at);
+        self.known.forget(at);
         out.push(&ForgetLevelChunk { x: at.x, z: at.z });
         if self.watch.chunks {
             self.seen.push(Seen::Chunk { at, loaded: false });
@@ -1135,11 +1173,11 @@ impl View {
         self.watch = f.watch;
         if self.rules_version != f.rules_version {
             self.rules_version = f.rules_version;
-            self.kept.clear();
+            self.known.clear();
         }
         let lens = f.rules.and_then(|r| r.lens(self.id));
         // Everything this update sends goes out as one batch.
-        let mut out = Burst::new();
+        let mut out = Burst::with_room(self.room);
         self.fit_distance(&mut out);
         let center = ChunkPos::new(me.chunk_x, me.chunk_z);
         let [near, far] = self.pace(f.tick, f.every, center);
@@ -1159,6 +1197,7 @@ impl View {
         self.track(&track, &me, center, &mut out);
         self.first_events(f.outbox, f.index, &mut out);
         c.lap(Part::Track);
+        self.room = out.packed_len() * 5 / 4;
         self.flush(out);
         self.keepalive();
         c.lap(Part::Keepalive);
@@ -1204,6 +1243,7 @@ impl View {
     /// Sends a chunk again on the next update.
     pub(crate) fn resend_chunk(&mut self, p: ChunkPos) {
         if self.sent.remove(&p) {
+            self.known.forget(p);
             self.sent_version += 1;
             self.complete = false;
         }
@@ -1400,9 +1440,9 @@ impl View {
             far,
         } = *t;
         let hidden = |id: i32| id == self.id || lens.is_some_and(|l| l.hides(id));
-        if self.kept_dim != self.dim {
-            self.kept.clear();
-            self.kept_dim = self.dim;
+        if self.known_dim != self.dim {
+            self.known.clear();
+            self.known_dim = self.dim;
         }
         let view_blocks = self.view_distance * 16;
         let player_range = PLAYER_TRACKING_RANGE * 16 * range_percent / 100;
@@ -1412,22 +1452,22 @@ impl View {
         let player_limit = (!all_players).then_some(player_range);
         let vd = self.view_distance;
         // Only chunks in the view square hold trackable entities. Walk the smaller set.
-        let side = (2 * vd + 1) as usize;
-        let lists: Vec<(ChunkPos, &Group)> = if cands.chunks.len() < side * side {
-            cands
+        let side = 2 * vd + 1;
+        self.known.fit(side);
+        let square = (side * side) as usize;
+        let mut lists: Vec<(ChunkPos, &Group)> = Vec::with_capacity(cands.chunks.len().min(square));
+        if cands.chunks.len() < square {
+            let near = cands
                 .chunks
                 .iter()
-                .filter(|(c, _)| c.distance(center) <= vd)
-                .map(|(c, g)| (*c, g))
-                .collect()
+                .filter(|(c, _)| c.distance(center) <= vd);
+            lists.extend(near.map(|(c, g)| (*c, g)));
         } else {
-            (-vd..=vd)
-                .flat_map(|dx| {
-                    (-vd..=vd).map(move |dz| ChunkPos::new(center.x + dx, center.z + dz))
-                })
-                .filter_map(|c| cands.chunks.get(&c).map(|g| (c, g)))
-                .collect()
-        };
+            for dx in -vd..=vd {
+                let row = (-vd..=vd).map(|dz| ChunkPos::new(center.x + dx, center.z + dz));
+                lists.extend(row.filter_map(|c| cands.chunks.get(&c).map(|g| (c, g))));
+            }
+        }
         let mut fresh: Vec<usize> = Vec::new();
         // Update bytes of neighbouring entities lie next to each other.
         let mut run = Run::default();
@@ -1442,21 +1482,39 @@ impl View {
         let mut gone: Vec<i32> = Vec::new();
         for (chunk, g) in lists {
             // Entities in chunks the client does not have are not tracked.
-            if !self.sent.contains(&chunk) {
+            let known = self.known.get(chunk, tick);
+            if known.is_none() && !self.sent.contains(&chunk) {
+                continue;
+            }
+            // None of them was in range last tick and none is now.
+            let apart = g.apart(me.x, me.z, view_blocks, player_limit);
+            if apart && known == Some(Known::Nobody) && g.all.is_some() {
+                self.known.note(chunk, tick, Known::Nobody);
                 continue;
             }
             let players_here = self.center.is_some_and(|c| c.distance(chunk) <= vd);
             let mut list = &cands.list[g.range.start as usize..g.range.end as usize];
             let covered = players_here && g.covered(me.x, me.z, view_blocks, player_limit);
             // Every entity of a chunk taken whole last tick that is still in it stays tracked.
-            let kept = covered
-                && self.refused.is_empty()
-                && self.kept.get(&chunk).is_some_and(|&at| at + 1 == tick);
+            let kept = covered && self.refused.is_empty() && known == Some(Known::Every);
             let pace = if chunk.distance(center) <= NEAR {
                 near
             } else {
                 far
             };
+            // The client has every entity of this chunk and gets all its packets at once.
+            if kept
+                && pace == Pace::Each
+                && lens.is_none()
+                && chunk != center
+                && let Some(all) = g.all
+            {
+                confirmed += list.len();
+                run.add(all, &cands.bytes, out);
+                whole.push(g.range.clone());
+                self.known.note(chunk, tick, Known::Every);
+                continue;
+            }
             // Without movement only the busy entities have something to send.
             if kept && pace == Pace::Skip && lens.is_none() && chunk != center {
                 confirmed += list.len();
@@ -1544,9 +1602,9 @@ impl View {
             }
             // Every entity of a covered chunk is tracked now.
             if covered && !waiting {
-                self.kept.insert(chunk, tick);
-            } else {
-                self.kept.remove(&chunk);
+                self.known.note(chunk, tick, Known::Every);
+            } else if apart {
+                self.known.note(chunk, tick, Known::Nobody);
             }
         }
         run.flush(&cands.bytes, out);
@@ -1608,9 +1666,6 @@ impl View {
         self.refused.retain(|_, at| *at == tick);
         if !self.watch.track {
             self.allowed.clear();
-        }
-        if self.kept.len() > 2 * side * side {
-            self.kept.retain(|_, &mut at| at == tick);
         }
     }
 

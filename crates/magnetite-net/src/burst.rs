@@ -24,6 +24,19 @@ impl Burst {
         Self::default()
     }
 
+    /// An empty burst with room for this many packed bytes.
+    pub fn with_room(bytes: usize) -> Self {
+        Self {
+            packed: Vec::with_capacity(bytes),
+            ..Self::default()
+        }
+    }
+
+    /// Bytes of the packets that were copied.
+    pub fn packed_len(&self) -> usize {
+        self.packed.len()
+    }
+
     /// Packets in the burst.
     pub fn len(&self) -> usize {
         self.count
