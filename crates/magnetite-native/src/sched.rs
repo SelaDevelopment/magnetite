@@ -475,6 +475,20 @@ mod tests {
     }
 
     #[test]
+    fn a_delay_of_any_length_only_waits() {
+        let tick = Arc::new(AtomicU64::new(5));
+        let timing = Arc::new(crate::timing::Timing::default());
+        let sched = Scheduler::new(tick, TileGeometry::default(), timing);
+        let ticks = |n| Delay::Ticks(magnetite_api::scheduler::Ticks::new(n));
+        for delay in [Delay::Wall(Duration::MAX), ticks(u64::MAX)] {
+            let due = sched.due_of(delay);
+            assert!(!sched.is_due(due, 100));
+            assert!(!sched.is_overdue(due, 100));
+        }
+        assert!(sched.is_due(sched.due_of(ticks(1)), 6));
+    }
+
+    #[test]
     fn tasks_of_entities_that_left_retire() {
         let tick = Arc::new(AtomicU64::new(0));
         let timing = Arc::new(crate::timing::Timing::default());

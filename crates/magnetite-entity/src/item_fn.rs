@@ -268,7 +268,7 @@ pub fn list_op(cur: Vec<Tag>, f: &Value, new: Vec<Tag>) -> Vec<Tag> {
                 .get("size")
                 .and_then(Value::as_u64)
                 .map_or(new.len(), |s| s as usize);
-            let end = (at + size).min(cur.len());
+            let end = at.saturating_add(size).min(cur.len());
             cur.splice(at..end, new);
             cur
         }
@@ -1373,6 +1373,18 @@ mod tests {
         apply(&mut Env(7), &fs, item);
         // The saved form must read back as a real stack.
         assert!(crate::item_nbt::item_from_nbt(item).is_some(), "{item:?}");
+    }
+
+    #[test]
+    fn a_section_of_any_size_ends_with_the_list() {
+        let list = |n: std::ops::Range<i32>| n.map(Tag::Int).collect::<Vec<_>>();
+        let set = |offset: u64, size: u64| {
+            let f = json!({"mode": "replace_section", "offset": offset, "size": size});
+            list_op(list(0..4), &f, list(9..10))
+        };
+        assert_eq!(set(1, 2), [0, 9, 3].map(Tag::Int));
+        assert_eq!(set(1, u64::MAX), [0, 9].map(Tag::Int));
+        assert_eq!(set(u64::MAX, u64::MAX), [0, 1, 2, 3, 9].map(Tag::Int));
     }
 
     #[test]
