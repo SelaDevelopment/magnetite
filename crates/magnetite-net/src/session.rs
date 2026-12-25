@@ -7,6 +7,7 @@ use crate::configure::{
 };
 use crate::conn::split_id;
 use crate::early::{self, Early};
+use crate::late::LateState;
 use crate::pipe::Keys;
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
 use crate::terms::{self, Start, Terms};
@@ -1566,6 +1567,7 @@ enum After {
     More,
     Close,
     Leave,
+    Hooked,
 }
 
 // The id of a packet somebody listens for and its body.
@@ -1624,8 +1626,17 @@ fn put(m: Out, w: &mut Writer, link: &Link, ears: Option<&dyn PacketTap>) -> Aft
             w.push_raw(&b);
             return After::Leave;
         }
+        Out::Hooked => return After::Hooked,
     }
     After::More
+}
+
+// Lets everything from here on pass a pipeline that hooked the connection late.
+fn switch(w: &mut Writer, late: &LateState) {
+    if let Some((wire, down)) = late.take_writer() {
+        let socket = std::mem::replace(w, Writer::wire(wire.clone()));
+        tokio::spawn(crate::pipe::socket_writer(socket, down, wire));
+    }
 }
 
 // Runs a player in the game. Returns the connection when the player goes back to configuration.
@@ -1645,6 +1656,7 @@ async fn play_phase(
     let mut settings = info.clone();
     let caller = joined.caller.clone();
     let (tx, mut rx) = mpsc::unbounded_channel::<Out>();
+    switch(&mut w, &caller.route.0);
     // A pipeline that hooked the handshake learns that play packets follow.
     w.enter_play();
     let mut chat = ChatState::new(caller.profile.id);
@@ -1686,6 +1698,8 @@ async fn play_phase(
         late: caller.route.0,
         flight: Some(Arc::default()),
         answers: Default::default(),
+        holds: AtomicBool::new(false),
+        held: Default::default(),
     });
     let (threshold, encrypted) = w.codec();
     link.late.set_codec(threshold, encrypted);
@@ -1709,11 +1723,6 @@ async fn play_phase(
                 _ = &mut ended => None,
             };
             let Some(msg) = msg else { break };
-            // A plugin hooked the passive channel.
-            if let Some((wire, down)) = writer_link.late.take_writer() {
-                let socket = std::mem::replace(&mut w, Writer::wire(wire.clone()));
-                tokio::spawn(crate::pipe::socket_writer(socket, down, wire));
-            }
             let ears = writer_net.ears.get().map(|e| &**e);
             let mut after = put(msg, &mut w, &writer_link, ears);
             while after == After::More
@@ -1731,6 +1740,10 @@ async fn play_phase(
             }
             if after == After::Leave {
                 return Some(w);
+            }
+            // A plugin hooked the passive channel.
+            if after == After::Hooked {
+                switch(&mut w, &writer_link.late);
             }
         }
         w.shutdown().await;
@@ -1959,10 +1972,7 @@ async fn play_phase(
         && let Ok(Ok(Some(mut w))) = timeout(READ_TIMEOUT, writer).await
         && timeout(READ_TIMEOUT, link.left.notified()).await.is_ok()
     {
-        if let Some((wire, down)) = link.late.take_writer() {
-            let socket = std::mem::replace(&mut w, Writer::wire(wire.clone()));
-            tokio::spawn(crate::pipe::socket_writer(socket, down, wire));
-        }
+        switch(&mut w, &link.late);
         if let Some((wire, up)) = link.late.take_reader() {
             r.hook_late(wire, up);
         }

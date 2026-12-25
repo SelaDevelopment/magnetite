@@ -465,6 +465,64 @@ class PlayerChannelTest {
         }
     }
 
+    @Test
+    void aPluginWritesNothingToTheClientBeforeTheLoginPacket() throws Exception {
+        AtomicReference<Channel> seen = new AtomicReference<>();
+        ChannelInitializeListenerHolder.addListener(KEY, ch -> {
+            seen.set(ch);
+            ch.pipeline().addBefore("outbound_config", "plugin", new ChannelDuplexHandler());
+        });
+        try (Arena arena = Arena.ofConfined()) {
+            long id = open(true);
+            PlayerChannels.event(id, PlayerChannels.EVENT_PLAY, 0);
+            seen.get().writeAndFlush(Unpooled.wrappedBuffer(new byte[] {42})).sync();
+            assertNull(emits.poll(100, TimeUnit.MILLISECONDS));
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {51}, new byte[] {66}));
+            assertEquals(List.of(51, 66, 42), sent(id, 3));
+            seen.get().writeAndFlush(Unpooled.wrappedBuffer(new byte[] {43}));
+            assertEquals(List.of(43), sent(id, 1));
+        }
+    }
+
+    @Test
+    void aPluginNeverOvertakesPacketsThatWaitForTheServerThread() throws Exception {
+        boolean before = PlayerChannels.stopped;
+        PlayerChannels.stopped = false;
+        ChannelInitializeListenerHolder.addListener(KEY,
+                ch -> ch.pipeline().addBefore("decoder", "plugin", new ChannelDuplexHandler()));
+        PlayerChannels.useLayer(new MessageLayer());
+        try (Arena arena = Arena.ofConfined()) {
+            long id = open(true);
+            PlayerChannel channel = PlayerChannels.get(id);
+            assertTrue(channel != null);
+            ((Connection) channel.packetHandler()).channel = wrap(Channel.class, channel, "none", null, null);
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {1}));
+            // The write is done for the plugin even while the Server thread is busy.
+            channel.eventLoop().submit(() -> { }).sync();
+            channel.writeAndFlush(new Message(new byte[] {42})).sync();
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {2}));
+            channel.eventLoop().submit(() -> { }).sync();
+            channel.writeAndFlush(new Message(new byte[] {43})).sync();
+            assertNull(emits.poll(100, TimeUnit.MILLISECONDS));
+            PlayerChannels.runWaiting();
+            assertEquals(List.of(1, 42, 2, 43), sent(id, 4));
+        } finally {
+            PlayerChannels.useLayer(null);
+            PlayerChannels.stopped = before;
+        }
+    }
+
+    // The first byte of the next frames for the client.
+    private List<Integer> sent(long id, int count) throws InterruptedException {
+        List<Integer> sent = new ArrayList<>();
+        while (sent.size() < count) {
+            Emit e = next(id);
+            assertEquals(FrameSink.TO_CLIENT, e.kind());
+            e.frames().forEach(f -> sent.add((int) f[0]));
+        }
+        return sent;
+    }
+
     private void sendThroughAWrappedChannel(boolean running) throws Exception {
         ChannelInitializeListenerHolder.addListener(KEY,
                 ch -> ch.pipeline().addBefore("decoder", "plugin", new ChannelDuplexHandler()));

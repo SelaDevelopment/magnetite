@@ -381,6 +381,8 @@ pub enum Out {
     Close(Arc<Vec<u8>>),
     /// Send and leave the game while the connection stays open.
     Leave(Arc<Vec<u8>>),
+    /// Everything from here on passes the pipeline a plugin hooked.
+    Hooked,
 }
 
 /// Packets of one client that wait for the game.
@@ -482,6 +484,10 @@ pub struct Link {
     // None when nothing reports what left.
     flight: Option<Arc<flight::Flight>>,
     answers: flight::Answers,
+    // Set while the client does not know its world.
+    holds: AtomicBool,
+    // What waits for the login packet meanwhile.
+    held: parking_lot::Mutex<Option<Vec<Out>>>,
 }
 
 impl Link {
@@ -549,6 +555,8 @@ impl Link {
             late: Arc::new(late::LateState::new(pipe, false)),
             flight: None,
             answers: Default::default(),
+            holds: AtomicBool::new(false),
+            held: Default::default(),
         });
         (link, rx)
     }
@@ -578,6 +586,41 @@ impl Link {
         self.send(&magnetite_protocol::packets::play::CookieRequestPlay {
             key: key.to_owned(),
         });
+    }
+
+    /// Keeps every packet back until begin sends the login packet.
+    pub fn hold(&self) {
+        let mut held = self.held.lock();
+        held.get_or_insert_default();
+        self.holds.store(true, Ordering::Release);
+    }
+
+    /// Sends the login packet and what plugins sent before it.
+    pub fn begin<P: Packet>(&self, login: &P) {
+        let bytes = self.tapped(Arc::new(login.to_bytes()));
+        let mut held = self.held.lock();
+        let first = bytes.map(Out::Packet);
+        for m in first.into_iter().chain(held.take().into_iter().flatten()) {
+            self.post(m);
+        }
+        self.holds.store(false, Ordering::Release);
+    }
+
+    // Queues a message for the writer unless it has to wait for the login packet.
+    fn pass(&self, m: Out) {
+        if self.holds.load(Ordering::Acquire)
+            && let Some(held) = self.held.lock().as_mut()
+        {
+            held.push(m);
+            return;
+        }
+        self.post(m);
+    }
+
+    fn post(&self, m: Out) {
+        if self.out.send(m).is_err() {
+            self.closed.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Sends a typed packet.
@@ -620,7 +663,13 @@ impl Link {
 
     /// Starts routing the frames of this connection through a plugin pipeline and returns its id.
     pub fn hook(&self, pipes: &Arc<dyn Pipelines>) -> Result<u64, HookError> {
-        self.late.hook(pipes, self.is_closed())
+        let fresh = self.late.pipe() == 0;
+        let id = self.late.hook(pipes, self.is_closed())?;
+        if fresh {
+            // What the server sent before leaves first.
+            self.pass(Out::Hooked);
+        }
+        Ok(id)
     }
 
     /// The compression threshold and whether the connection is encrypted.
@@ -694,8 +743,8 @@ impl Link {
             for p in batch.iter() {
                 self.send_raw(p.clone());
             }
-        } else if self.out.send(Out::Batch(batch.clone())).is_err() {
-            self.closed.store(true, Ordering::Relaxed);
+        } else {
+            self.pass(Out::Batch(batch.clone()));
         }
     }
 
@@ -709,22 +758,18 @@ impl Link {
             for p in burst.to_packets() {
                 self.send_raw(p);
             }
-        } else if self.out.send(Out::Burst(burst)).is_err() {
-            self.closed.store(true, Ordering::Relaxed);
+        } else {
+            self.pass(Out::Burst(burst));
         }
     }
 
     /// Sends packet bytes past every packet listener.
     pub fn send_unheard(&self, bytes: Arc<Vec<u8>>) {
-        if self.out.send(Out::Unheard(bytes)).is_err() {
-            self.closed.store(true, Ordering::Relaxed);
-        }
+        self.pass(Out::Unheard(bytes));
     }
 
     fn send_raw_now(&self, bytes: Arc<Vec<u8>>) {
-        if self.out.send(Out::Packet(bytes)).is_err() {
-            self.closed.store(true, Ordering::Relaxed);
-        }
+        self.pass(Out::Packet(bytes));
     }
 
     /// Quit reason of a client that left on its own.

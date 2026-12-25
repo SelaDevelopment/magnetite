@@ -189,12 +189,14 @@ pub(crate) fn pump(
                     crate::Out::Burst(b) => b.ticket.take(),
                     _ => None,
                 };
-                if wire.is_none()
-                    && let Some(l) = link.upgrade()
-                    && let Some((w, down)) = l.late.take_writer()
-                {
-                    forward(w.clone(), down, tx.clone());
-                    wire = Some(w);
+                if matches!(m, crate::Out::Hooked) {
+                    if let Some(l) = link.upgrade()
+                        && let Some((w, down)) = l.late.take_writer()
+                    {
+                        forward(w.clone(), down, tx.clone());
+                        wire = Some(w);
+                    }
+                    continue;
                 }
                 let Some(w) = &wire else {
                     if tx.send(m).is_err() {
@@ -213,6 +215,7 @@ pub(crate) fn pump(
                     }
                     crate::Out::Batch(b) => b.iter().for_each(|p| pipe::pack(&mut batch, p)),
                     crate::Out::Burst(b) => b.for_each(|p, _| pipe::pack(&mut batch, p)),
+                    crate::Out::Hooked => {}
                 }
                 w.outbound(&batch, ticket.into_iter().collect());
                 if close {
@@ -260,6 +263,7 @@ mod tests {
     use super::*;
     use crate::pipe::{EMIT_CLOSED, EMIT_TO_CLIENT, EMIT_TO_SERVER, PipeEvent, emit, frames, pack};
     use crate::{Out, Reader, Writer, split};
+    use magnetite_protocol::Packet;
     use magnetite_protocol::types::GameProfile;
     use std::net::SocketAddr;
     use std::time::Duration;
@@ -402,10 +406,53 @@ mod tests {
                 }
                 Ok(Out::Batch(b)) => return b[0].to_vec(),
                 Ok(Out::Burst(b)) => return b.to_packets()[0].to_vec(),
+                Ok(Out::Hooked) => {}
                 Err(_) => std::thread::sleep(Duration::from_millis(10)),
             }
         }
         panic!("no packet");
+    }
+
+    #[test]
+    fn packets_sent_before_a_hook_leave_first_and_as_they_are() {
+        let (link, mut rx) =
+            crate::Link::detached_hookable(profile(), "127.0.0.1:1".parse().unwrap());
+        for n in 0..50 {
+            link.send_raw(Arc::new(vec![4, n]));
+        }
+        let pipes: Arc<dyn Pipelines> = Arc::new(Bump);
+        let id = link.hook(&pipes).unwrap();
+        link.send_raw(Arc::new(vec![4, 50]));
+        for n in 0..50 {
+            assert_eq!(next(&mut rx), vec![4, n]);
+        }
+        assert_eq!(next(&mut rx), vec![5, 50]);
+        // A plugin that writes right after the hook does not wait for the server.
+        assert_eq!(emit(id, EMIT_TO_CLIENT, 0, &packed(&[9])), 0);
+        assert_eq!(next(&mut rx), vec![9]);
+    }
+
+    fn packed(packet: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        pack(&mut out, packet);
+        out
+    }
+
+    #[test]
+    fn nothing_reaches_a_joining_client_before_its_login_packet() {
+        let (link, mut rx) = crate::Link::detached(profile(), "127.0.0.1:1".parse().unwrap());
+        link.hold();
+        link.send_raw(Arc::new(vec![1]));
+        link.send_batch(&vec![Arc::new(vec![2])].into());
+        link.send_unheard(Arc::new(vec![3]));
+        assert!(rx.try_recv().is_err());
+        let login = magnetite_protocol::packets::play::PongResponsePlay { time: 7 };
+        link.begin(&login);
+        link.send_raw(Arc::new(vec![4]));
+        assert_eq!(next(&mut rx), login.to_bytes());
+        for n in 1..=4 {
+            assert_eq!(next(&mut rx), vec![n]);
+        }
     }
 
     #[test]

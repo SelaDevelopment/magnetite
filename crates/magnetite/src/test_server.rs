@@ -170,6 +170,7 @@ impl TestServer {
                 Out::Packet(p) | Out::Unheard(p) | Out::Close(p) | Out::Leave(p) => out.push(p),
                 Out::Batch(b) => out.extend(b.iter().cloned()),
                 Out::Burst(b) => out.extend(b.to_packets()),
+                Out::Hooked => {}
             }
         }
         out

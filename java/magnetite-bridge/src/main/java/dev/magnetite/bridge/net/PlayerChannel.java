@@ -14,14 +14,17 @@ import io.netty.channel.ChannelPipeline;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.DefaultChannelConfig;
 import io.netty.channel.EventLoop;
+import io.netty.util.AbstractReferenceCounted;
 import io.netty.util.ReferenceCountUtil;
 import io.papermc.paper.network.ConnectionEvent;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -71,6 +74,15 @@ public final class PlayerChannel extends AbstractChannel {
     private volatile @Nullable ConnectionHandler packetHandler;
     // Batches and events on their way over the Server thread.
     private final AtomicInteger waiting = new AtomicInteger();
+    // Batches Rust sent and those that left. Only the event loop uses these.
+    private long arrived;
+    private long left;
+    // The batch with the login packet. Nothing goes to the client before it.
+    private long first;
+    // Set while a batch from Rust passes.
+    private boolean passing;
+    // What plugins wrote while batches from Rust were ahead of it.
+    private final Queue<Late> late = new ArrayDeque<>();
     // Batches from the client that Rust does not know of yet. Only the event loop uses these.
     private int takenBatches;
     private int takenBytes;
@@ -208,6 +220,7 @@ public final class PlayerChannel extends AbstractChannel {
     /** Marks that play packets follow in both directions. */
     void enterPlay() {
         playing = true;
+        first = arrived + 1;
         if (session != null) {
             session.enterPlay();
             session.align(real());
@@ -275,6 +288,7 @@ public final class PlayerChannel extends AbstractChannel {
 
     /** Runs frames for the client through the pipeline from the packet handler on. */
     void toClient(Frames frames) {
+        arrived++;
         boolean waits = false;
         try {
             waits = open && passes(frames);
@@ -285,9 +299,26 @@ public final class PlayerChannel extends AbstractChannel {
         }
     }
 
-    // Tells Rust that a batch for the client is done.
+    // Tells Rust that a batch for the client is done and lets go of what waited for it.
     private void handled() {
+        left++;
+        if (!late.isEmpty()) {
+            sendLate();
+        }
         sink.emit(connection, FrameSink.HANDLED, 1, List.of());
+    }
+
+    private void sendLate() {
+        List<ByteBuf> frames = new ArrayList<>();
+        List<Late> gone = new ArrayList<>();
+        for (Late next = late.peek(); next != null && next.after <= left; next = late.peek()) {
+            frames.addAll(next.frames);
+            gone.add(late.remove());
+        }
+        if (!frames.isEmpty() && open) {
+            sink.emit(connection, FrameSink.TO_CLIENT, 0, frames);
+        }
+        gone.forEach(Late::release);
     }
 
     // Runs frames through the pipeline. True when some wait for the Server thread.
@@ -317,13 +348,16 @@ public final class PlayerChannel extends AbstractChannel {
         Batch batch = session != null ? session.forClient(frames, objects) : frames.batch();
         // A failed write reaches the handlers as an exception.
         ChannelPromise failures = voidPromise();
-        for (int i = 0; i < batch.count(); i++) {
-            if (start != null) {
-                start.write(batch.packet(i), failures);
-            } else {
-                pipeline.write(batch.packet(i), failures);
+        ChannelHandlerContext from = start;
+        inPlace(() -> {
+            for (int i = 0; i < batch.count(); i++) {
+                if (from != null) {
+                    from.write(batch.packet(i), failures);
+                } else {
+                    pipeline.write(batch.packet(i), failures);
+                }
             }
-        }
+        });
         if (start != null) {
             start.flush();
         } else {
@@ -332,13 +366,24 @@ public final class PlayerChannel extends AbstractChannel {
         return false;
     }
 
+    // Runs writes of a batch from Rust. What plugins write meanwhile stays in line with it.
+    private void inPlace(Runnable writes) {
+        boolean before = passing;
+        passing = true;
+        try {
+            writes.run();
+        } finally {
+            passing = before;
+        }
+    }
+
     // The channel on the connection.
     private Channel target() {
         return packetHandler instanceof Connection c && c.channel != null ? c.channel : this;
     }
 
     // Groups the packets that need no Server thread.
-    private static List<Object> steps(Channel target, Batch batch) {
+    private List<Object> steps(Channel target, Batch batch) {
         List<Object> steps = new ArrayList<>();
         int at = 0;
         while (at < batch.count()) {
@@ -350,7 +395,7 @@ public final class PlayerChannel extends AbstractChannel {
             while (at < batch.count() && batch.isWide(at)) {
                 at++;
             }
-            steps.add(new WideRun(target, batch, from, at));
+            steps.add(new WideRun(this, target, batch, from, at));
         }
         return steps;
     }
@@ -381,7 +426,7 @@ public final class PlayerChannel extends AbstractChannel {
             return;
         }
         try {
-            target.eventLoop().execute(new SendTask(target, step));
+            target.eventLoop().execute(new SendTask(this, target, step));
         } catch (RejectedExecutionException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -656,6 +701,8 @@ public final class PlayerChannel extends AbstractChannel {
             return;
         }
         open = false;
+        late.forEach(Late::release);
+        late.clear();
         if (!quiet) {
             sink.emit(connection, FrameSink.CLOSED, 0, List.of());
         }
@@ -668,11 +715,12 @@ public final class PlayerChannel extends AbstractChannel {
 
     @Override
     protected Object filterOutboundMessage(Object msg) {
-        if (msg instanceof ByteBuf) {
-            return msg;
-        }
         // A packet object written past the encoder still goes out in its network form.
-        List<ByteBuf> frames = PacketCodec.toFrames(msg, session);
+        List<ByteBuf> frames = msg instanceof ByteBuf frame ? List.of(frame) : PacketCodec.toFrames(msg, session);
+        long ahead = Math.max(arrived, first);
+        if (!passing && ahead > left) {
+            return new Late(ahead, frames);
+        }
         return frames.size() == 1 ? frames.get(0) : frames;
     }
 
@@ -682,7 +730,14 @@ public final class PlayerChannel extends AbstractChannel {
         for (int count = in.size(); count > 0; count = in.size()) {
             List<ByteBuf> frames = new ArrayList<>(count);
             in.forEachFlushedMessage(msg -> {
-                if (msg instanceof List<?> many) {
+                if (msg instanceof Late l) {
+                    if (l.after > left) {
+                        l.retain();
+                        late.add(l);
+                    } else {
+                        frames.addAll(l.frames);
+                    }
+                } else if (msg instanceof List<?> many) {
                     for (Object f : many) {
                         frames.add((ByteBuf) f);
                     }
@@ -716,28 +771,53 @@ public final class PlayerChannel extends AbstractChannel {
 
     /** Writes one packet. Plugins find the packet in its field and may swap it. */
     private static final class SendTask implements Runnable {
+        private final PlayerChannel channel;
         private final Channel target;
         private Object packet;
 
-        SendTask(Channel target, Object packet) {
+        SendTask(PlayerChannel channel, Channel target, Object packet) {
+            this.channel = channel;
             this.target = target;
             this.packet = packet;
         }
 
         @Override
         public void run() {
-            target.write(packet, target.voidPromise());
+            channel.inPlace(() -> target.write(packet, target.voidPromise()));
         }
     }
 
     /** Writes packets that go to everyone near. */
-    private record WideRun(Channel target, Batch batch, int from, int to) implements Runnable {
+    private record WideRun(PlayerChannel channel, Channel target, Batch batch, int from, int to) implements Runnable {
         @Override
         public void run() {
             ChannelPromise failures = target.voidPromise();
-            for (int i = from; i < to; i++) {
-                target.write(batch.packet(i), failures);
-            }
+            channel.inPlace(() -> {
+                for (int i = from; i < to; i++) {
+                    target.write(batch.packet(i), failures);
+                }
+            });
+        }
+    }
+
+    /** Frames a plugin wrote with the batch from Rust they come after. */
+    private static final class Late extends AbstractReferenceCounted {
+        private final long after;
+        private final List<ByteBuf> frames;
+
+        Late(long after, List<ByteBuf> frames) {
+            this.after = after;
+            this.frames = frames;
+        }
+
+        @Override
+        public Late touch(Object hint) {
+            return this;
+        }
+
+        @Override
+        protected void deallocate() {
+            frames.forEach(ByteBuf::release);
         }
     }
 

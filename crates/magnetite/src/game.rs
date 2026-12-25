@@ -1793,6 +1793,8 @@ impl Game {
         ));
         *hp.options.lock() = Some(info.clone());
         *hp.times.lock() = PlayTimes::join(saved.as_ref());
+        // Plugins find the player before the client knows its world.
+        link.hold();
         if let Some(e) = &early {
             hp.adopt(&e.player);
         }
@@ -1889,7 +1891,7 @@ impl Game {
 
         let dim_type = crate::dimension::network_type(dim);
         let rules = &self.world.cmd.rules;
-        link.send(&Login {
+        link.begin(&Login {
             entity_id: id,
             hardcore: self.config.hardcore,
             dimensions: self.world_keys(),
