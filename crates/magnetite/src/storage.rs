@@ -418,6 +418,11 @@ impl Prefetch {
     pub(crate) fn take_adv(&self, uuid: uuid::Uuid) -> Option<Option<serde_json::Value>> {
         self.adv.take(uuid)
     }
+
+    /// Drops the advancements that are still being read.
+    pub(crate) fn forget_adv(&self, uuid: uuid::Uuid) {
+        self.adv.forget(uuid);
+    }
 }
 
 /// Everything about one world folder that is saved and loaded.

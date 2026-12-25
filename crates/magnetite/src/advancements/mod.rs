@@ -36,6 +36,9 @@ use std::sync::Arc;
 // A player, its judged events and the criteria they earn.
 type Judged = (i32, Vec<Event>, Vec<(String, String)>);
 
+// Ticks a player waits for the login to read the saved progress.
+const LONGEST_WAIT: u32 = 100;
+
 // A prepared player.
 type Taken = (i32, bool, Option<(i32, Vec<Event>)>);
 
@@ -761,9 +764,10 @@ impl Game {
                         return false;
                     };
                     a.waited += 1;
-                    if a.waited < 100 {
+                    if a.waited < LONGEST_WAIT {
                         return false;
                     }
+                    self.store.prefetch.forget_adv(uuid);
                     json = crate::textsave::read_json(&file(&self.store.root, uuid));
                 }
             }
@@ -1181,9 +1185,12 @@ impl Game {
     // Makes sure the progress of a player is loaded before a command changes it.
     fn adv_ready(&mut self, id: i32) {
         let reg = adv::registry();
-        if self.adv_state(id).is_some_and(|a| !a.loaded) {
-            self.adv_player(id, &reg);
-        }
+        let Some(a) = self.adv_state(id).filter(|a| !a.loaded) else {
+            return;
+        };
+        // The change would be lost when the saved progress comes later.
+        a.waited = LONGEST_WAIT;
+        self.adv_player(id, &reg);
     }
 }
 
