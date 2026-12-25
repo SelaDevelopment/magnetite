@@ -100,27 +100,31 @@ impl FrameDecoder {
         }
         self.buf.advance(header);
         let frame = self.buf.split_to(len as usize);
-        let Some(threshold) = self.threshold else {
-            return Ok(Some(frame.to_vec()));
-        };
-        let mut r = &frame[..];
-        let data_len = read_varint(&mut r)?;
-        if data_len == 0 {
-            return Ok(Some(r.to_vec()));
+        match self.threshold {
+            Some(threshold) => unpack(&frame, threshold).map(Some),
+            None => Ok(Some(frame.to_vec())),
         }
-        if (data_len as usize) < threshold || data_len as usize > MAX_DECOMPRESSED {
-            return Err(DecodeError::BadLength(data_len as i64));
-        }
-        let mut out = Vec::with_capacity(data_len as usize);
-        ZlibDecoder::new(r)
-            .take(data_len as u64 + 1)
-            .read_to_end(&mut out)
-            .map_err(|_| DecodeError::Invalid("zlib"))?;
-        if out.len() != data_len as usize {
-            return Err(DecodeError::Invalid("decompressed size mismatch"));
-        }
-        Ok(Some(out))
     }
+}
+
+/// The packet in the body of a frame that follows the compression format.
+pub fn unpack(mut frame: &[u8], threshold: usize) -> Result<Vec<u8>, DecodeError> {
+    let data_len = read_varint(&mut frame)?;
+    if data_len == 0 {
+        return Ok(frame.to_vec());
+    }
+    if (data_len as usize) < threshold || data_len as usize > MAX_DECOMPRESSED {
+        return Err(DecodeError::BadLength(data_len as i64));
+    }
+    let mut out = Vec::with_capacity(data_len as usize);
+    ZlibDecoder::new(frame)
+        .take(data_len as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|_| DecodeError::Invalid("zlib"))?;
+    if out.len() != data_len as usize {
+        return Err(DecodeError::Invalid("decompressed size mismatch"));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

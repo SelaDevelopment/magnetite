@@ -725,6 +725,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn compression_starts_after_an_answer_in_the_compression_format() {
+        for threshold in [0, 256] {
+            let ((mut sr, _sw), (_cr, mut cw)) = pair(true, false).await;
+            sr.compress_after(3, threshold);
+            cw.set_threshold(Some(threshold));
+            for packet in [&[3][..], &[6, 1], &[3, 5]] {
+                cw.push_raw(packet);
+            }
+            cw.flush().await.unwrap();
+            // The handler of a translator would unpack the first frame.
+            assert!(sr.next().await.is_ok());
+            assert_eq!(sr.next().await.unwrap(), (7, vec![1]));
+            assert_eq!(sr.next().await.unwrap(), (4, vec![5]));
+        }
+    }
+
+    #[tokio::test]
     async fn a_handler_fault_ends_the_read_with_its_cause() {
         let ((mut sr, mut sw), (mut cr, mut cw)) = pair(true, true).await;
         cw.push_raw(&[5]);

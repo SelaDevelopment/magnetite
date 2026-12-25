@@ -5,7 +5,7 @@ use crate::pipe::{self, PipeEvent, PipeFault, Up, Wire};
 use crate::terms::Terms;
 use magnetite_data::packets::login;
 use magnetite_protocol::crypto::{Cfb8, StreamKey};
-use magnetite_protocol::frame::{FrameDecoder, encode_frame};
+use magnetite_protocol::frame::{FrameDecoder, encode_frame, unpack};
 use magnetite_protocol::{Packet, read_varint};
 use std::io;
 use std::sync::Arc;
@@ -122,7 +122,8 @@ impl Input {
             && (self.starts.is_some() || last_plain.is_some())
             && let Ok(id) = read_varint(&mut p.as_slice())
         {
-            if let Some((_, threshold)) = self.starts.take_if(|(start, _)| *start == id) {
+            let starts = |start| start == id || wire.is_some() && packs(p, start);
+            if let Some((_, threshold)) = self.starts.take_if(|(start, _)| starts(*start)) {
                 self.dec.set_threshold(Some(threshold));
             }
             self.waits_for_key = last_plain == Some(id);
@@ -173,6 +174,12 @@ impl Input {
         self.last_plain = None;
         self.waits_for_key = false;
     }
+}
+
+// Tells if a frame holds the packet with this id in the compression format of an older client.
+fn packs(frame: &[u8], id: i32) -> bool {
+    frame.len() < 32
+        && unpack(frame, 0).is_ok_and(|p| read_varint(&mut p.as_slice()).is_ok_and(|n| n == id))
 }
 
 // Writes everything unless the client takes nothing for too long.
