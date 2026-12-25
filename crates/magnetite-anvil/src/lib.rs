@@ -434,6 +434,7 @@ mod tests {
                 assert_eq!(storage.load_raw(pos).unwrap(), None);
             }
             storage.save_raw(pos, tag(4));
+            storage.flush();
             assert_eq!(storage.load_raw(pos).unwrap(), Some(tag(4)));
         }
         storage.close();
