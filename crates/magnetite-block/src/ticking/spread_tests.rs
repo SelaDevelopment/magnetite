@@ -663,3 +663,67 @@ fn an_open_copper_chest_keeps_its_age() {
     assert!(ticks(vec![at]));
     assert!(!ticks(Vec::new()));
 }
+
+// Fills a double copper chest and gives the positions of its halves.
+fn double_chest(l: &mut TestLevel, name: &str) -> [Pos; 2] {
+    let halves = [([0, 1, 0], "left"), ([1, 1, 0], "right")];
+    for (pos, half) in halves {
+        l.put_state(pos, with(default_of(name), "type", half));
+        l.entities.insert(pos, chest_entity(half));
+    }
+    halves.map(|(pos, _)| pos)
+}
+
+// A chest with everything a chest can hold.
+fn chest_entity(name: &str) -> magnetite_world::BlockEntity {
+    use magnetite_nbt::Tag;
+    let mut be = magnetite_world::BlockEntity::new("minecraft:chest");
+    crate::redstone::container::write_items(
+        &mut be,
+        &[crate::ticking::testlevel::stack("minecraft:dirt", 9)],
+    );
+    be.data
+        .insert("CustomName".into(), Tag::String(name.into()));
+    be.data
+        .insert("lock".into(), Tag::Compound(Default::default()));
+    let table = Tag::String("minecraft:chests/abandoned_mineshaft".into());
+    be.data.insert("LootTable".into(), table);
+    be
+}
+
+// True when both halves have the block and all of their data.
+fn halves_kept(l: &TestLevel, halves: [Pos; 2], block: &str) -> bool {
+    l.items.is_empty()
+        && halves.iter().zip(["left", "right"]).all(|(pos, half)| {
+            is(l, *pos, block) && l.entities.get(pos) == Some(&chest_entity(half))
+        })
+}
+
+#[test]
+fn a_filled_double_copper_chest_oxidises_with_its_contents() {
+    let mut l = TestLevel::new();
+    let halves = double_chest(&mut l, "minecraft:copper_chest");
+    for stage in ["exposed", "weathered", "oxidized"] {
+        let next = format!("{stage}_copper_chest");
+        for _ in 0..20_000 {
+            if is(&l, halves[0], &next) {
+                break;
+            }
+            l.random_tick(halves[0]);
+        }
+        assert!(halves_kept(&l, halves, &next), "{stage}");
+    }
+}
+
+#[test]
+fn lightning_cleans_a_filled_copper_chest_with_its_contents() {
+    let mut l = TestLevel::new();
+    let halves = double_chest(&mut l, "minecraft:oxidized_copper_chest");
+    let bolt = crate::plugin::Who {
+        id: 1,
+        kind: "minecraft:lightning_bolt",
+        pos: [0.5, 2.0, 0.5],
+    };
+    lightning_cleans(&mut l, halves[0], bolt);
+    assert!(halves_kept(&l, halves, "copper_chest"));
+}

@@ -63,6 +63,18 @@ pub fn command_block_placed(level: &mut dyn Level, pos: Pos, old: u32) {
 /// Update flags of a strict command write.
 pub const STRICT: u32 = 816;
 
+// Block classes that hand their block entity on when one block turns into another.
+const SHARED_ENTITY: [&str; 2] = ["CopperChestBlock", "CopperGolemStatueBlock"];
+
+/// True when a change from one state to another keeps the block entity.
+pub fn keeps_block_entity(old: u32, new: u32) -> bool {
+    use magnetite_data::block_data::is_a;
+    block_id(old) == block_id(new)
+        || SHARED_ENTITY
+            .iter()
+            .any(|class| is_a(old, class) && is_a(new, class))
+}
+
 /// Sets a block with a limit on chained shape updates.
 pub fn set_block_limited(level: &mut dyn Level, pos: Pos, state: u32, fl: u32, limit: i32) -> bool {
     let old = level.block(pos);
@@ -72,8 +84,10 @@ pub fn set_block_limited(level: &mut dyn Level, pos: Pos, state: u32, fl: u32, l
     if level.write(pos, state).is_none() {
         return false;
     }
-    let changed_block = block_id(old) != block_id(state);
-    if changed_block && level.block_entity(pos).is_some() {
+    if block_id(old) != block_id(state)
+        && level.block_entity(pos).is_some()
+        && !keeps_block_entity(old, state)
+    {
         if fl & flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0 {
             behaviour(old).pre_remove(level, old, pos);
         }

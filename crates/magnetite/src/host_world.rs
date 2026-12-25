@@ -523,11 +523,10 @@ impl Game {
 
     /// Closes replaced containers and may drop what they hold.
     pub(crate) fn drop_tiles(&mut self, changed: &[([i32; 3], u32, u32)], drops: bool) {
-        use magnetite_block::state::block_id;
         let gone: Vec<([i32; 3], u32)> = changed
             .iter()
             .filter(|&&(_, old, state)| {
-                block_id(old) != block_id(state)
+                !magnetite_block::keeps_block_entity(old, state)
                     && magnetite_data::block_data::block_entity(old).is_some()
             })
             .map(|&(pos, old, _)| (pos, old))
@@ -549,7 +548,6 @@ impl Game {
 
     /// Gives changed blocks the block entities they need and returns where.
     pub(crate) fn make_tiles(&mut self, changed: &[([i32; 3], u32, u32)]) -> Vec<[i32; 3]> {
-        use magnetite_block::state::block_id;
         let mut made = Vec::new();
         for &(pos, old, state) in changed {
             let at = ChunkPos::new(pos[0] >> 4, pos[2] >> 4);
@@ -558,7 +556,7 @@ impl Game {
             };
             let chunk = cell.inner_mut();
             let (x, y, z) = (pos[0] & 15, pos[1], pos[2] & 15);
-            if block_id(old) != block_id(state) {
+            if !magnetite_block::keeps_block_entity(old, state) {
                 chunk.remove_block_entity(x, y, z);
                 crate::containers::drop_lid(crate::dimension::name(self.dims.active), pos);
             }

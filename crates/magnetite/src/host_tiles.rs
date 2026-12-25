@@ -111,7 +111,7 @@ fn placed(host: &GameHost, dim: u8, pos: Pos) -> Result<(u32, Option<BlockEntity
     })?;
     let new = host.block_overlay[dim].lock().get(&pos).copied();
     let (state, be) = match new {
-        Some(new) if block_id(new) != block_id(state) => {
+        Some(new) if !magnetite_block::keeps_block_entity(state, new) => {
             (new, magnetite_block::behaviour(new).new_block_entity(new))
         }
         Some(new) => (new, be),

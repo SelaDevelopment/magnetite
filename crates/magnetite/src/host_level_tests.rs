@@ -1008,3 +1008,32 @@ fn every_world_tells_which_chunks_are_loaded() {
     world_access::unbind();
     assert!(now.contains(&crate::plugins::chunk_key(next)));
 }
+
+#[test]
+fn a_copper_chest_keeps_its_contents_when_plugins_change_its_kind() {
+    let (mut s, _, at) = world("host-level-copper-chest");
+    let chest = [at[0] + 6, at[1] + 1, at[2] + 6];
+    set(&mut s, chest, "copper_chest");
+    let held = [magnetite_protocol::types::ItemStack::new(1, 9)];
+    let fill = |l: &mut dyn Level| {
+        let be = l.block_entity_mut(chest).expect("a chest");
+        magnetite_block::redstone::container::write_items(be, &held);
+        be.clone()
+    };
+    let full = s.game.with_level(|l| fill(l));
+    let kinds = [("exposed_copper_chest", 0), ("waxed_copper_chest", 1)];
+    for (name, flags) in kinds {
+        let write = [chest[0], chest[1], chest[2], state(name) as i32];
+        s.game.host.set_blocks(0, &write, flags);
+        world_access::open(&s.game.chunks);
+        world_access::bind(&s.game);
+        let seen = s.game.host.tile_now(0, chest).expect("a loaded chunk");
+        world_access::unbind();
+        world_access::close();
+        assert_eq!(seen, Some((state(name), full.clone())), "{name} waits");
+        s.game.apply_block_writes();
+        assert_eq!(block(&mut s, chest), state(name));
+        let now = s.game.with_level(|l| l.block_entity(chest).cloned());
+        assert_eq!(now.as_ref(), Some(&full), "{name}");
+    }
+}

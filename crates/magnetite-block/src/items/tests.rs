@@ -246,3 +246,39 @@ fn bone_meal_grows_corals_in_tagged_biomes() {
     assert!(super::grows_corals("warm_ocean"));
     assert!(!super::grows_corals("minecraft:ocean"));
 }
+
+#[test]
+fn waxing_and_scraping_keep_the_block_entity() {
+    use magnetite_nbt::Tag;
+    let at = [0, 1, 0];
+    for (kind, block) in [
+        ("minecraft:chest", "copper_chest"),
+        ("minecraft:copper_golem_statue", "copper_golem_statue"),
+    ] {
+        let mut be = magnetite_world::BlockEntity::new(kind);
+        let dirt = [stack::stack_of("minecraft:dirt", 7)];
+        crate::redstone::container::write_items(&mut be, &dirt);
+        be.data.insert("CustomName".into(), Tag::String("x".into()));
+        let mut l = TestLevel::new();
+        l.put(at, &format!("minecraft:exposed_{block}"));
+        l.entities.insert(at, be.clone());
+        for (tool, now) in [
+            (
+                "minecraft:honeycomb",
+                format!("minecraft:waxed_exposed_{block}"),
+            ),
+            ("minecraft:iron_axe", format!("minecraft:exposed_{block}")),
+            ("minecraft:iron_axe", format!("minecraft:{block}")),
+        ] {
+            let s = l.block(at);
+            let mut c = ctx(stack::stack_of(tool, 1), Dir::Up);
+            assert_eq!(use_on(&mut l, s, at, &mut c), UseResult::Success);
+            assert_eq!(name(l.block(at)), now);
+            assert_eq!(l.entities.get(&at), Some(&be), "{now}");
+            assert!(l.items.is_empty(), "{now}");
+        }
+        // Any other block ends it.
+        crate::set_block(&mut l, at, default_of("minecraft:chest"), crate::flags::ALL);
+        assert_ne!(l.entities.get(&at), Some(&be));
+    }
+}
