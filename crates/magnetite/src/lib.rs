@@ -322,11 +322,12 @@ impl StatusSource for Online {
     }
 }
 
-/// A server with networking up and the tick loop not started yet.
+/// A server with its port reserved and the tick loop not started yet.
 pub(crate) struct Prepared {
     pub game: game::Game,
     pub runtime: tokio::runtime::Runtime,
     pub addr: SocketAddr,
+    pub listener: tokio::net::TcpListener,
     pub stop: Arc<AtomicBool>,
     pub stats: Arc<Mutex<Stats>>,
     pub console: Arc<crossbeam::queue::SegQueue<String>>,
@@ -429,6 +430,7 @@ pub fn start(mut config: Config) -> anyhow::Result<Handle> {
         mut game,
         runtime,
         addr,
+        listener,
         stop,
         stats,
         console,
@@ -438,6 +440,7 @@ pub fn start(mut config: Config) -> anyhow::Result<Handle> {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let dir = game.config.server_dir.clone();
     let completions = game.admin.completions.clone();
+    let net = game.net.clone();
     let thread = std::thread::Builder::new()
         .name("magnetite-tick".into())
         .stack_size(TICK_STACK)
@@ -453,6 +456,8 @@ pub fn start(mut config: Config) -> anyhow::Result<Handle> {
     ready_rx
         .recv()
         .map_err(|_| anyhow::anyhow!("tick thread stopped during startup"))?;
+    // Earlier logins would pass the plugins by.
+    runtime.spawn(net.listen(listener));
     memory::give_back();
     Ok(Handle {
         addr,
@@ -468,7 +473,7 @@ pub fn start(mut config: Config) -> anyhow::Result<Handle> {
 /// Name of the network threads.
 pub(crate) const NET_THREAD: &str = "magnetite-net";
 
-/// Binds the listener and builds the game without starting the tick loop.
+/// Reserves the port and builds the game without starting the tick loop.
 pub(crate) fn prepare(config: Config) -> anyhow::Result<Prepared> {
     let off = config.saving.off();
     if !off.is_empty() {
@@ -517,7 +522,6 @@ pub(crate) fn prepare(config: Config) -> anyhow::Result<Prepared> {
     admin::apply_net(&net, &config)?;
     let listener = runtime.block_on(tokio::net::TcpListener::bind(net.config.bind))?;
     let addr = listener.local_addr()?;
-    runtime.spawn(net.clone().listen(listener));
 
     let stop = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Mutex::new(Stats::default()));
@@ -529,6 +533,7 @@ pub(crate) fn prepare(config: Config) -> anyhow::Result<Prepared> {
         game,
         runtime,
         addr,
+        listener,
         stop,
         stats,
         console,
