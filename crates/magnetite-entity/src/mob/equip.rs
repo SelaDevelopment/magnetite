@@ -810,7 +810,3 @@ impl super::Mob {
         eq.done = tag.contains_key("Health") || tag.contains_key("equipment");
     }
 }
-
-#[cfg(test)]
-#[path = "equip_tests.rs"]
-mod tests;

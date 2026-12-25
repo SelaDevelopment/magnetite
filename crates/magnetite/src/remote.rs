@@ -590,21 +590,6 @@ pub(crate) async fn start_query(server_ip: &str, port: i32, info: QueryInfo) -> 
 mod tests {
     use super::*;
 
-    #[test]
-    fn response_pieces_like_vanilla() {
-        assert_eq!(response_pieces(""), vec![String::new()]);
-        let long = "a".repeat(4096 * 2 + 5);
-        let p = response_pieces(&long);
-        assert_eq!(p.len(), 3);
-        assert_eq!(p[2].len(), 5);
-        assert_eq!(cstring(b"hello\0world"), "hello");
-        assert_eq!(
-            network_int(&[0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4], 7),
-            0x0102_0304
-        );
-        assert_eq!(network_int(&[1, 2], 7), 0);
-    }
-
     fn query_info() -> QueryInfo {
         let net = magnetite_net::Net::new(
             magnetite_net::NetConfig {

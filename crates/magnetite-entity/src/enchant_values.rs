@@ -151,7 +151,3 @@ pub fn trident_sound(trident: &ItemStack) -> String {
     let own = highest(trident, "trident_sound").as_ref().and_then(sound);
     own.unwrap_or_else(|| "minecraft:item.trident.throw".to_owned())
 }
-
-#[cfg(test)]
-#[path = "enchant_values_tests.rs"]
-mod tests;

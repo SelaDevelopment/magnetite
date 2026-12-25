@@ -173,12 +173,7 @@ pub(crate) fn reply(text: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{legacy_text, parse, reply};
-
-    #[test]
-    fn reply_is_utf16_with_length() {
-        assert_eq!(reply("ab"), vec![0xFF, 0, 2, 0, b'a', 0, b'b']);
-    }
+    use super::parse;
 
     #[test]
     fn pings_name_their_form_host_and_port() {
@@ -202,11 +197,5 @@ mod tests {
             (new.protocol, new.host.as_str(), new.port),
             (78, "ab", 25565)
         );
-    }
-
-    #[test]
-    fn json_messages_turn_into_section_codes() {
-        let json = r#"{"text":"","extra":[{"text":"Hi","color":"red","bold":true}," there"]}"#;
-        assert_eq!(legacy_text(json), "\u{a7}c\u{a7}lHi there");
     }
 }

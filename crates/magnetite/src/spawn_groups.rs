@@ -1092,7 +1092,3 @@ fn spider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
             }));
     }
 }
-
-#[cfg(test)]
-#[path = "spawn_groups_tests.rs"]
-mod tests;

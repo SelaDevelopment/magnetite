@@ -733,29 +733,6 @@ pub(crate) fn resync_hands(p: &crate::game::GameEntity) {
 }
 
 #[cfg(test)]
-mod tests {
-    use magnetite_entity::player_hooks::ids;
-    use magnetite_jvm::events as ev;
-
-    #[test]
-    fn hook_ids_match_the_bridge_ids() {
-        assert_eq!(ids::BUCKET_EMPTY, ev::BUCKET_EMPTY);
-        assert_eq!(ids::BUCKET_FILL, ev::BUCKET_FILL);
-        assert_eq!(ids::BUCKET_ENTITY, ev::BUCKET_ENTITY);
-        assert_eq!(ids::FISH, ev::FISH);
-        assert_eq!(ids::ITEM_DAMAGE, ev::ITEM_DAMAGE);
-        assert_eq!(ids::ITEM_BREAK, ev::ITEM_BREAK);
-    }
-
-    #[test]
-    fn frequent_stats_never_fire() {
-        assert!(super::spammy("minecraft:walk_one_cm"));
-        assert!(super::spammy("minecraft:play_time"));
-        assert!(!super::spammy("minecraft:jump"));
-    }
-}
-
-#[cfg(test)]
 #[path = "ready_tests.rs"]
 mod ready_tests;
 

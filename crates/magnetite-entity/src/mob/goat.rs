@@ -130,14 +130,6 @@ impl GoatGoal {
         }
     }
 
-    /// Ends the pause before the first ram.
-    #[cfg(test)]
-    pub(super) fn make_ready(&mut self) {
-        if let GoatGoal::Ram(r) = self {
-            r.ready = Some(0);
-        }
-    }
-
     /// Sends the goat at a victim without a run up.
     pub(super) fn aim(&mut self, victim: i32) -> bool {
         match self {

@@ -1,6 +1,6 @@
 // A small world for the tests of animals.
 
-use super::herd::{HerdOp, Links, Traveller};
+use super::herd::{HerdOp, Traveller};
 use super::new_mob;
 use crate::entity::{Effect, Entity, GameOp, Level, NearEntity, NearPlayer, kind_name, spawned};
 use crate::math::{Aabb, Rng, Vec3};
@@ -111,27 +111,9 @@ fn seen(n: &NearEntity) -> NearPlayer {
 }
 
 impl Meadow {
-    /// Deep water everywhere.
-    pub(super) fn sea() -> Self {
-        Self {
-            sea: 20,
-            wet: true,
-            ..Self::default()
-        }
-    }
-
     pub(super) fn with(mut self, crowd: Vec<NearEntity>) -> Self {
         self.crowd = crowd;
         self
-    }
-
-    pub(super) fn put(&mut self, p: [i32; 3], block: &str) {
-        let state = blocks::default_state(block).expect("a block");
-        self.blocks.blocks.insert(p, state);
-    }
-
-    pub(super) fn links(&mut self, id: i32, links: Links, leash: Option<i32>) {
-        self.herd.insert(id, Traveller { links, leash });
     }
 }
 
@@ -156,10 +138,6 @@ pub(super) fn animal(name: &str, at: Vec3, seed: u64) -> Entity<()> {
     e.m().x.persistent = true;
     e.on_ground = true;
     e
-}
-
-pub(super) fn set(e: &mut Entity<()>, index: u8, value: MetaValue) {
-    e.meta.set(index, value);
 }
 
 /// Runs an animal and returns what it did.
@@ -192,18 +170,6 @@ pub(super) fn herd_ops(fx: &[Effect]) -> Vec<HerdOp> {
         _ => None,
     };
     fx.iter().filter_map(op).collect()
-}
-
-/// How often a sound was heard.
-pub(super) fn sounds(fx: &[Effect], name: &str) -> usize {
-    let wanted = crate::sound::sound_packet(name, 0, Vec3::ZERO, 1.0, 1.0, 0);
-    let wanted = wanted.unwrap_or_else(|| panic!("no sound {name}"));
-    // Source, place, volume, pitch and seed follow the sound.
-    let head = wanted.len() - 29;
-    let same = |p: &[u8]| p.len() == wanted.len() && p[..head] == wanted[..head];
-    fx.iter()
-        .filter(|f| matches!(f, Effect::Sound { packet, .. } if same(packet)))
-        .count()
 }
 
 pub(super) fn events(fx: &[Effect], event: i8) -> usize {

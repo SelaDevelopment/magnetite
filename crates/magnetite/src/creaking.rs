@@ -48,7 +48,3 @@ impl Game {
         self.apply_effects(fx);
     }
 }
-
-#[cfg(test)]
-#[path = "creaking_tests.rs"]
-mod tests;

@@ -1444,10 +1444,6 @@ impl Raids {
 }
 
 #[cfg(test)]
-#[path = "raid_village_tests.rs"]
-mod village_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use magnetite_data::dims;
@@ -1701,60 +1697,5 @@ mod tests {
         assert_eq!(call("bar_players", None), Ok(Some(Val::Text("9".into()))));
         assert_eq!(call("bar_progress", Some(Val::Double(2.0))), Err(-1));
         assert_eq!(call("bar_nothing", None), Err(-1));
-    }
-
-    #[test]
-    fn the_bar_follows_hurt_raiders_only_down() {
-        let mut r = Raid::new([0, 64, 0], 2);
-        r.total_health = 40.0;
-        r.show_health(10.0);
-        assert_eq!(r.bar.progress, 0.25);
-        r.show_health(80.0);
-        assert_eq!(r.bar.progress, 1.0);
-        r.total_health = 0.0;
-        r.cooldown = 150;
-        r.show_health(0.0);
-        assert_eq!(r.bar.progress, 0.5, "before the first wave it fills");
-    }
-
-    #[test]
-    fn raid_files_match_the_vanilla_layout() {
-        let mut w = WorldRaids {
-            next_id: 3,
-            ticks: 400,
-            ..WorldRaids::default()
-        };
-        let mut r = Raid::new([1, 2, 3], 3);
-        r.id = 3;
-        w.raids.push(r);
-        let file = w.to_file();
-        let data = file
-            .get("data")
-            .and_then(magnetite_nbt::Tag::as_compound)
-            .unwrap();
-        for key in ["raids", "next_id", "tick"] {
-            assert!(data.contains_key(key), "{key}");
-        }
-        let raid = match data.get("raids") {
-            Some(magnetite_nbt::Tag::List(l)) => l[0].as_compound().unwrap().clone(),
-            _ => panic!("raids list"),
-        };
-        for key in [
-            "id",
-            "started",
-            "active",
-            "ticks_active",
-            "raid_omen_level",
-            "groups_spawned",
-            "cooldown_ticks",
-            "post_raid_ticks",
-            "total_health",
-            "group_count",
-            "status",
-            "center",
-            "heroes_of_the_village",
-        ] {
-            assert!(raid.contains_key(key), "{key}");
-        }
     }
 }

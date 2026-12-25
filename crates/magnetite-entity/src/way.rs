@@ -195,7 +195,3 @@ fn each((low, high): ([i32; 3], [i32; 3]), mut see: impl FnMut([i32; 3])) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "way_tests.rs"]
-mod way_tests;

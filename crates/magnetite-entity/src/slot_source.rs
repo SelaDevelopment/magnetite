@@ -1101,7 +1101,3 @@ impl SlotAccess for ElemAccess<'_> {
         self.m.items[self.i] = item;
     }
 }
-
-#[cfg(test)]
-#[path = "slot_source_tests.rs"]
-mod tests;

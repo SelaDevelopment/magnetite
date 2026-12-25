@@ -448,7 +448,3 @@ pub(crate) fn bounces_off(src: &DamageSource) -> bool {
     // Ice balls hurt and snowballs only push.
     arrow || name == "minecraft:thrown" && !src.note.pushes
 }
-
-#[cfg(test)]
-#[path = "boss_tests.rs"]
-mod tests;

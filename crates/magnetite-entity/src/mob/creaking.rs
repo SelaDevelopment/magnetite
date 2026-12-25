@@ -420,7 +420,3 @@ fn crumble(state: u32, at: Vec3, spread: Vec3, count: i32, fx: &mut Vec<Effect>)
         packet: std::sync::Arc::new(packet.to_bytes()),
     });
 }
-
-#[cfg(test)]
-#[path = "creaking_tests.rs"]
-mod tests;

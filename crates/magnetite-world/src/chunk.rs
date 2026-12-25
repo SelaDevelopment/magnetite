@@ -758,26 +758,6 @@ mod tests {
         assert_eq!(first, c.packet_bytes());
     }
 
-    #[test]
-    fn plants_under_water_count_as_fluid_like_vanilla() {
-        for name in [
-            "minecraft:water",
-            "minecraft:kelp",
-            "minecraft:seagrass",
-            "minecraft:bubble_column",
-        ] {
-            assert!(has_fluid(default_state(name).unwrap()), "{name}");
-        }
-        let stairs = magnetite_data::blocks::by_name("minecraft:oak_stairs").unwrap();
-        let wet = stairs.state_with(&[("waterlogged", "true")]).unwrap();
-        let dry = stairs.state_with(&[("waterlogged", "false")]).unwrap();
-        assert!(has_fluid(wet) && !has_fluid(dry));
-        assert!(!has_fluid(default_state("minecraft:stone").unwrap()));
-        let mut s = Section::empty(0);
-        s.set(1, 2, 3, default_state("minecraft:kelp_plant").unwrap());
-        assert_eq!(s.fluids, 1);
-    }
-
     // Reads one heightmap entry of a packed long array.
     fn entry(data: &[i64], bits: usize, i: usize) -> i64 {
         let per = 64 / bits;

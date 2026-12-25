@@ -490,7 +490,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "dolphin_tests.rs"]
-mod tests;

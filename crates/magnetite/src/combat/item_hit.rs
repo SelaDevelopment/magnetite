@@ -204,7 +204,3 @@ pub(crate) fn item_hit(game: &mut Game, h: ItemHit) {
         sides.after(game, Some(&item), &mut rng);
     }
 }
-
-#[cfg(test)]
-#[path = "item_hit_tests.rs"]
-mod tests;

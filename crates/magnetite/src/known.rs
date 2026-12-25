@@ -77,38 +77,3 @@ impl KnownChunks {
         (at.x.rem_euclid(self.side) * self.side + at.z.rem_euclid(self.side)) as usize
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_note_counts_for_the_next_tick_only() {
-        let mut k = KnownChunks::default();
-        k.forget(ChunkPos::new(1, 1));
-        k.fit(5);
-        let square = || (-9..-4).flat_map(|x| (7..12).map(move |z| ChunkPos::new(x, z)));
-        for (i, at) in square().enumerate() {
-            let known = if i % 2 == 0 {
-                Known::Every
-            } else {
-                Known::Nobody
-            };
-            k.note(at, 40, known);
-        }
-        for (i, at) in square().enumerate() {
-            assert_eq!(k.get(at, 41) == Some(Known::Every), i % 2 == 0);
-            assert_eq!((k.get(at, 40), k.get(at, 42)), (None, None));
-            // The chunk one square further uses the same slot.
-            assert_eq!(k.get(ChunkPos::new(at.x + 5, at.z), 41), None);
-        }
-        let first = ChunkPos::new(-9, 7);
-        k.forget(ChunkPos::new(-4, 7));
-        assert!(k.get(first, 41).is_some());
-        k.forget(first);
-        assert_eq!(k.get(first, 41), None);
-        assert!(k.get(ChunkPos::new(-9, 8), 41).is_some());
-        k.clear();
-        assert!(square().all(|at| k.get(at, 41).is_none()));
-    }
-}

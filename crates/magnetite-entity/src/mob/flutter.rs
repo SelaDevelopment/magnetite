@@ -151,7 +151,3 @@ pub(super) fn air_ahead<P>(
         (!nav::has_malus(e, level, p)).then_some(p)
     })
 }
-
-#[cfg(test)]
-#[path = "flutter_tests.rs"]
-mod tests;

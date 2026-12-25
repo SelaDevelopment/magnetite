@@ -15,7 +15,7 @@
 
 ## Features
 
-- World generation, light and redstone are compared with a vanilla server in oracle tests, block by block and tick by tick.
+- World generation and light are compared with a vanilla server in oracle tests, block by block.
 - Worlds are split into 4 by 4 chunk tiles that tick in four parallel colour passes, so tiles that tick together never share a chunk.
 - Spigot and Paper plugins run unmodified on a Server thread, next to a world that ticks in parallel.
 - Plugins can also be written against a native Rust API.

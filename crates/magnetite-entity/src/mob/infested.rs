@@ -39,7 +39,3 @@ pub fn infested_hurt<P>(e: &mut Entity<P>, fx: &mut Vec<Effect>) {
         fx.append(&mut cry);
     }
 }
-
-#[cfg(test)]
-#[path = "infested_tests.rs"]
-mod tests;

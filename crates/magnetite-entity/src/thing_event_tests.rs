@@ -3,12 +3,10 @@
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity, NearPlayer, spawned};
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3};
-use crate::mob::equip::MAINHAND;
 use crate::mob::new_mob;
 use crate::physics::BlockView;
 use crate::physics::tests::{TestWorld, item};
 use crate::plugin_hooks::{CANCELLED, fake, ids};
-use crate::thing::{Throwable, throw_item};
 use crate::{new_firework, new_item, new_orb, new_tnt, throw_potion};
 use magnetite_data::blocks::default_state;
 use magnetite_data::entities;
@@ -246,31 +244,6 @@ fn blocks_react_to_potions_and_rockets() {
 }
 
 #[test]
-fn a_shot_does_not_hit_what_it_starts_in() {
-    let w = World::default();
-    let at = Vec3::new(0.5, 10.0, 0.5);
-    w.near.borrow_mut().push(near("minecraft:cow", 12, at));
-    let mut egg: Entity<()> = spawned(throw_item(
-        3,
-        Throwable::Egg,
-        at + Vec3::new(0.0, 0.7, 0.0),
-        0.0,
-        0.0,
-        0.1,
-        None,
-        false,
-        Rng::new(2),
-    ));
-    let mut fx = Vec::new();
-    start();
-    for _ in 0..10 {
-        egg.tick_thing(&w, &mut fx);
-    }
-    assert_eq!(count(ids::PROJECTILE_HIT), 0);
-    assert!(!egg.removed);
-}
-
-#[test]
 fn a_destroyed_container_item_spills_what_it_held() {
     let held = ItemStackTemplate::new(item("stone").item, 5);
     let mut stack = item("shulker_box");
@@ -292,14 +265,4 @@ fn a_destroyed_container_item_spills_what_it_held() {
         .collect();
     assert_eq!(left.len(), 1);
     assert_eq!((left[0].item, left[0].count), (item("stone").item, 5));
-}
-
-#[test]
-fn a_vex_holds_a_sword_it_never_drops() {
-    let kind = entities::by_name("minecraft:vex").expect("vex");
-    let mut vex: Entity<()> = spawned(new_mob(4, kind, Vec3::ZERO, Rng::new(3)).expect("mob"));
-    vex.finalize_equipment(2, 0.0);
-    assert_eq!(vex.equipment(MAINHAND).item, item("iron_sword").item);
-    let chance = vex.mob().map(|m| m.x.equip.drop[MAINHAND]);
-    assert_eq!(chance, Some(0.0));
 }

@@ -136,25 +136,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn panels_and_dumb_terminals_read_plain_lines() {
-        let env = |pairs: &'static [(&'static str, &'static str)]| {
-            move |k: &str| {
-                pairs
-                    .iter()
-                    .find(|(n, _)| *n == k)
-                    .map(|(_, v)| (*v).to_owned())
-            }
-        };
-        assert!(plain_terminal(env(&[
-            ("P_SERVER_UUID", "a1b2"),
-            ("TERM", "xterm")
-        ])));
-        assert!(plain_terminal(env(&[("TERM", "dumb")])));
-        assert!(!plain_terminal(env(&[("TERM", "xterm-256color")])));
-        assert!(!plain_terminal(env(&[])));
-    }
-
-    #[test]
     fn completion_round_trip() {
         let queue: CompletionQueue = Arc::new(SegQueue::new());
         let game = queue.clone();

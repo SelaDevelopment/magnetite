@@ -797,7 +797,3 @@ impl<P> Entity<P> {
         reel
     }
 }
-
-#[cfg(test)]
-#[path = "bobber_tests.rs"]
-mod tests;

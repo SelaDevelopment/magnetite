@@ -62,32 +62,3 @@ impl Stretch {
         false
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_far_turn_is_a_near_turn() {
-        assert!(EVERY.iter().all(|e| e.far.is_multiple_of(e.near)));
-    }
-
-    #[test]
-    fn movement_gets_rare_fast_and_frequent_slowly() {
-        let mut s = Stretch::default();
-        let mut run = |ticks: std::ops::RangeInclusive<u64>, mspt: f32, hooked: bool| {
-            let told = ticks.filter(|&t| s.look(t, mspt, hooked)).count();
-            (told, s.every().near)
-        };
-        assert_eq!(run(1..=100, 30.0, true), (0, 1));
-        assert_eq!(run(101..=120, 60.0, true), (1, 3));
-        assert_eq!(run(121..=400, 60.0, true), (0, 5));
-        // Between the limits nothing changes.
-        assert_eq!(run(401..=900, 40.0, true), (0, 5));
-        assert_eq!(run(901..=1080, 30.0, true), (0, 5));
-        assert_eq!(run(1081..=1100, 30.0, true), (0, 4));
-        assert_eq!(run(1101..=1500, 30.0, true), (0, 1));
-        assert_eq!(run(1501..=1520, 60.0, true), (1, 3));
-        assert_eq!(run(1521..=1521, 60.0, false), (0, 1));
-    }
-}

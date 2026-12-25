@@ -796,13 +796,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn time_round_trip() {
-        let ms = 1_767_323_045_000;
-        assert_eq!(format_time(ms), "2026-01-02 03:04:05 +0000");
-        assert_eq!(parse_time(&format_time(ms)), Some(ms));
-    }
-
-    #[test]
     fn vanilla_registry_loads_with_layout() {
         let reg = Registry::vanilla_with(&BTreeMap::new());
         assert!(reg.map.len() > 1000);

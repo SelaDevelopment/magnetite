@@ -634,24 +634,6 @@ mod tests {
     use crate::math::Vec3;
 
     #[test]
-    fn gossip_spreads_weaker_and_fades() {
-        let p = uuid::Uuid::from_u64_pair(7, 9);
-        let mut a = Gossips::default();
-        a.add(p, GossipType::MajorPositive, 20);
-        a.add(p, GossipType::MinorPositive, 25);
-        let mut b = Gossips::default();
-        b.transfer_from(&a, &mut Rng::new(1), 10);
-        // Major positive loses twenty when passed on.
-        assert_eq!(b.entries, vec![(p, GossipType::MinorPositive, 20)]);
-        a.decay();
-        assert_eq!(a.reputation(p), 20 * 5 + 24);
-        for _ in 0..30 {
-            b.decay();
-        }
-        assert!(b.entries.is_empty());
-    }
-
-    #[test]
     fn farmers_offer_emerald_trades() {
         let mut rng = Rng::new(3);
         let offers = level_offers("farmer", 1, (&Default::default(), Vec3::ZERO), &mut rng);

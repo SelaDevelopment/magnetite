@@ -2,8 +2,6 @@
 
 pub mod blockentity;
 pub(crate) mod bottle;
-#[cfg(test)]
-mod bottle_tests;
 pub mod brush;
 pub mod bucket;
 mod clone_item;

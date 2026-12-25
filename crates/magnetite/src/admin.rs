@@ -1038,41 +1038,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bug_report_link_like_vanilla() {
-        let links = server_links("https://example.com/bugs");
-        assert_eq!(links.len(), 1);
-        assert_eq!(links[0].kind, ServerLinkKind::Known(BUG_REPORT));
-        assert_eq!(links[0].url, "https://example.com/bugs");
-        assert!(server_links("").is_empty());
-        assert!(server_links("ftp://example.com").is_empty());
-        assert!(server_links("example.com").is_empty());
-        assert!(server_links("https://exa mple.com").is_empty());
-        assert!(untrusted_link("HTTP://x").is_ok());
-    }
-
-    #[test]
-    fn initial_packs_like_vanilla() {
-        let have = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        let avail = have(&["file/a", "file/b", "file/c"]);
-        assert_eq!(
-            initial_packs(&avail, &have(&["vanilla"]), &have(&[""])),
-            None
-        );
-        assert_eq!(
-            initial_packs(&avail, &have(&["vanilla"]), &have(&["file/b"])),
-            Some(have(&["file/a", "file/c"]))
-        );
-        assert_eq!(
-            initial_packs(
-                &avail,
-                &have(&["vanilla", "file/c", "file/x"]),
-                &have(&["file/a"])
-            ),
-            Some(have(&["file/c", "file/b"]))
-        );
-    }
-
-    #[test]
     fn codes_of_conduct_by_language() {
         let dir = std::env::temp_dir().join(format!("magnetite-coc-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

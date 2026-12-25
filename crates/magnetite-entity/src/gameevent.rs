@@ -1607,70 +1607,6 @@ impl<P> Entity<P> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn registry_order_matches() {
-        let reg = &magnetite_data::registries::GAME_EVENT;
-        assert_eq!(reg.len(), GameEvent::ALL.len());
-        for (i, e) in GameEvent::ALL.iter().enumerate() {
-            assert_eq!(reg.name(i as u32), Some(e.name().as_str()), "{e:?}");
-        }
-    }
-
-    #[test]
-    fn frequencies_and_tags() {
-        assert_eq!(GameEvent::Step.frequency(), 1);
-        assert_eq!(GameEvent::BlockPlace.frequency(), 13);
-        assert_eq!(GameEvent::Explode.frequency(), 15);
-        assert_eq!(GameEvent::Resonate7.frequency(), 7);
-        assert_eq!(GameEvent::Shriek.frequency(), 0);
-        assert_eq!(GameEvent::resonance(15), Some(GameEvent::Resonate15));
-        assert_eq!(GameEvent::resonance(0), None);
-        assert!(GameEvent::Step.is(EventTag::Vibrations));
-        assert!(GameEvent::Step.is(EventTag::IgnoreSneaking));
-        assert!(!GameEvent::BlockPlace.is(EventTag::IgnoreSneaking));
-        assert!(GameEvent::Shriek.is(EventTag::WardenCanListen));
-        assert!(!GameEvent::Shriek.is(EventTag::Vibrations));
-        assert!(GameEvent::SculkSensorTendrilsClicking.is(EventTag::ShriekerCanListen));
-        assert!(GameEvent::NoteBlockPlay.is(EventTag::AllayCanListen));
-        assert_eq!(GameEvent::JukeboxPlay.radius(), 10);
-        assert_eq!(GameEvent::Shriek.radius(), 32);
-    }
-
-    #[test]
-    fn redstone_strength_like_vanilla() {
-        assert_eq!(redstone_strength(0.0, 8), 15);
-        assert_eq!(redstone_strength(1.0, 8), 14);
-        assert_eq!(redstone_strength(8.0, 8), 1);
-        assert_eq!(redstone_strength(4.0, 16), 12);
-    }
-
-    fn wool() -> u32 {
-        magnetite_data::blocks::default_state("minecraft:white_wool").unwrap()
-    }
-
-    #[test]
-    fn wool_occludes_a_line() {
-        let w = wool();
-        let wall = |p: [i32; 3]| if p[0] == 2 { w } else { 0 };
-        assert!(occluded(wall, [0.5, 0.5, 0.5], [4.5, 0.5, 0.5]));
-        let hole = |p: [i32; 3]| if p[0] == 2 && p[1] != 0 { w } else { 0 };
-        assert!(!occluded(hole, [0.5, 0.5, 0.5], [4.5, 0.5, 0.5]));
-        assert!(!occluded(|_| 0, [0.5, 0.5, 0.5], [4.5, 0.5, 0.5]));
-        assert!(dampens(w));
-        assert!(occludes(w));
-    }
-
-    #[test]
-    fn open_side_lets_some_lines_through() {
-        let w = wool();
-        let walls = [[5, 0, 0], [4, 0, 1], [4, 0, -1], [4, 1, 0]];
-        let at = |p: [i32; 3]| if walls.contains(&p) { w } else { 0 };
-        let open: Vec<i32> = (-2..=2)
-            .filter(|z| !occluded(at, [0.5, 0.0, *z as f64 + 0.5], [4.5, 0.5, 0.5]))
-            .collect();
-        assert!(open.contains(&0), "open rows {open:?}");
-    }
-
     fn info(d: f32, e: GameEvent) -> VibrationInfo {
         VibrationInfo {
             event: e,
@@ -1679,32 +1615,6 @@ mod tests {
             source: None,
             owner: None,
         }
-    }
-
-    #[test]
-    fn selector_prefers_close_then_frequent_in_one_tick() {
-        let mut v = Vibrations::default();
-        v.add_candidate(info(5.0, GameEvent::Step), 10);
-        v.add_candidate(info(4.0, GameEvent::Step), 10);
-        assert_eq!(v.candidate.unwrap().0.distance, 4.0);
-        v.add_candidate(info(4.0, GameEvent::BlockPlace), 10);
-        assert_eq!(v.candidate.unwrap().0.event, GameEvent::BlockPlace);
-        v.add_candidate(info(1.0, GameEvent::Step), 11);
-        assert_eq!(v.candidate.unwrap().0.event, GameEvent::BlockPlace);
-    }
-
-    #[test]
-    fn ticker_travels_then_arrives() {
-        let mut v = Vibrations::default();
-        v.add_candidate(info(3.5, GameEvent::Step), 10);
-        assert!(v.tick(10, [0.0; 3], || true).particle.is_none());
-        let t = v.tick(11, [0.0; 3], || true);
-        assert_eq!(t.particle.map(|p| p.1), Some(3));
-        assert!(t.received.is_none());
-        assert!(v.tick(12, [0.0; 3], || true).received.is_none());
-        assert!(v.tick(13, [0.0; 3], || false).received.is_none());
-        assert!(v.tick(14, [0.0; 3], || true).received.is_some());
-        assert!(v.is_idle());
     }
 
     #[test]

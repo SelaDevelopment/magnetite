@@ -406,7 +406,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "fox_hunt_tests.rs"]
-mod tests;

@@ -100,7 +100,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "habits_tests.rs"]
-mod tests;

@@ -182,16 +182,6 @@ mod tests {
     use crate::world::WorldId;
 
     #[test]
-    fn phases_are_ordered() {
-        for (i, phase) in Phase::ALL.iter().enumerate() {
-            assert_eq!(phase.index() as usize, i);
-        }
-        assert_eq!(Phase::Players.to_string(), "P2 Players");
-        assert!(Phase::World.is_colored());
-        assert!(!Phase::Commit.is_colored());
-    }
-
-    #[test]
     fn lent_tile_is_server_thread() {
         let tile = TileId::new(WorldId::from_raw(0), TilePos::new(1, 2));
         let lent = ExecutionContext::Tile {

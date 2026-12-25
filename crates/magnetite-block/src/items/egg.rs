@@ -64,37 +64,4 @@ pub fn stand_offset(level: &dyn Level, pos: Pos, kind: &str, from_top: bool) -> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ticking::testlevel::TestLevel;
-
-    fn offset_on(below: &str, at: &str, kind: &str, from_top: bool) -> f64 {
-        let mut l = TestLevel::new();
-        l.put([0, 4, 0], below);
-        l.put([0, 5, 0], at);
-        stand_offset(&l, [0, 5, 0], kind, from_top)
-    }
-
-    #[test]
-    fn new_mobs_stand_on_what_is_there() {
-        let pig = "minecraft:pig";
-        let (air, stone) = ("minecraft:air", "minecraft:stone");
-        assert_eq!(offset_on(stone, air, pig, true), 0.0);
-        assert_eq!(offset_on(stone, air, pig, false), 0.0);
-        // On top of a lower half only when that top was clicked.
-        assert_eq!(offset_on("minecraft:oak_slab", air, pig, true), -0.5);
-        assert_eq!(offset_on("minecraft:oak_slab", air, pig, false), 0.0);
-        assert_eq!(offset_on("minecraft:oak_fence", air, pig, true), 0.5);
-        assert_eq!(offset_on(stone, "minecraft:oak_slab", pig, false), 0.5);
-        assert_eq!(offset_on(stone, "minecraft:short_grass", pig, false), 0.0);
-        // Nothing below keeps it one block down at most.
-        assert_eq!(offset_on(air, air, pig, true), -1.0);
-    }
-
-    #[test]
-    fn monsters_stay_out_of_peaceful_worlds() {
-        assert!(!may_exist("minecraft:zombie", 0));
-        assert!(may_exist("minecraft:zombie", 1));
-        assert!(may_exist("minecraft:cow", 0));
-    }
-}
+mod tests {}

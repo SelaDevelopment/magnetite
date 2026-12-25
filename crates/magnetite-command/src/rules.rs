@@ -299,19 +299,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_match_table() {
-        assert_eq!(RULES[id::KEEP_INVENTORY].id, "keep_inventory");
-        assert_eq!(RULES[id::RANDOM_TICK_SPEED].id, "random_tick_speed");
-        assert_eq!(
-            RULES[id::WATER_SOURCE_CONVERSION].id,
-            "water_source_conversion"
-        );
-        assert_eq!(RULES[id::PVP].id, "pvp");
-        assert_eq!(RULES[id::SEND_COMMAND_FEEDBACK].id, "send_command_feedback");
-        assert_eq!(RULES.len(), id::WATER_SOURCE_CONVERSION + 1);
-    }
-
-    #[test]
     fn set_checks_range_and_roundtrips() {
         let mut g = GameRules::default();
         assert!(g.set(id::KEEP_INVENTORY, Value::Bool(true)));

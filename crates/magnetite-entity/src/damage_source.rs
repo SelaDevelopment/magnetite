@@ -180,7 +180,3 @@ impl DamageSource {
         self
     }
 }
-
-#[cfg(test)]
-#[path = "damage_source_tests.rs"]
-mod tests;

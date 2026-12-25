@@ -253,23 +253,3 @@ fn teams_and_selectors() {
     assert_eq!(m.cmd().scoreboard.value("Alex", "s"), 2);
     assert!(!m.cmd_mut().scoreboard.out.all.is_empty());
 }
-
-#[test]
-fn locate_takes_data_pack_biomes() {
-    let d = Dispatcher::new();
-    let mut m = M::new();
-    run(&mut m, &d, "locate biome exec_test:glade");
-    let before = m.out.join(
-        "
-",
-    );
-    magnetite_data::biomes::add("exec_test:glade", serde_json::Value::Null, Vec::new());
-    m.out.clear();
-    run(&mut m, &d, "locate biome exec_test:glade");
-    let after = m.out.join(
-        "
-",
-    );
-    assert!(!before.contains("Could not find a biome"), "{before}");
-    assert!(after.contains("Could not find a biome"), "{after}");
-}

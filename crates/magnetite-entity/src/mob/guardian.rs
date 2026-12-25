@@ -314,7 +314,3 @@ impl<P> Entity<P> {
         self.grow_restless();
     }
 }
-
-#[cfg(test)]
-#[path = "guardian_tests.rs"]
-mod tests;

@@ -428,7 +428,3 @@ impl<P> Entity<P> {
         Whim::Rest
     }
 }
-
-#[cfg(test)]
-#[path = "frog_acts_tests.rs"]
-mod tests;

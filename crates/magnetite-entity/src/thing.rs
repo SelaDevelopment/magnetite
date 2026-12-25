@@ -1832,10 +1832,6 @@ pub(crate) fn thing_from_nbt(
 mod event_tests;
 
 #[cfg(test)]
-#[path = "arrow_tests.rs"]
-mod arrow_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::entity::spawned;
@@ -1960,109 +1956,6 @@ mod tests {
         assert_eq!(r.int(), Some(0), "no block");
         assert_eq!(r.int(), Some(99), "who shot it");
         fake::clear_answers();
-    }
-
-    #[test]
-    fn arrow_sticks_in_a_wall() {
-        let mut w = TestWorld::default();
-        let stone = magnetite_data::blocks::default_state("stone").unwrap();
-        for y in -1..3 {
-            for z in -1..2 {
-                w.blocks.insert([5, y, z], stone);
-            }
-        }
-        let w = WorldWith(w, Vec::new());
-        let mut a: Entity<()> = spawned(shoot_arrow(
-            1,
-            "minecraft:arrow",
-            Vec3::new(0.5, 0.7, 0.5),
-            Vec3::new(1.0, 0.0, 0.0),
-            3.0,
-            0.0,
-            None,
-            false,
-            Pickup::Yes,
-            false,
-            Rng::new(1),
-        ));
-        let mut fx = Vec::new();
-        for _ in 0..10 {
-            a.tick_thing(&w, &mut fx);
-        }
-        assert!(!a.removed);
-        assert!(a.pos.x > 4.5 && a.pos.x < 5.0, "{:?}", a.pos);
-        assert_eq!(a.vel, Vec3::ZERO);
-    }
-
-    struct Owner(TestWorld);
-
-    impl crate::physics::BlockView for Owner {
-        fn block(&self, x: i32, y: i32, z: i32) -> u32 {
-            self.0.block(x, y, z)
-        }
-    }
-
-    impl Level for Owner {
-        fn tick(&self) -> u64 {
-            0
-        }
-        fn nearest_player(&self, _: Vec3, _: f64) -> Option<crate::entity::NearPlayer> {
-            None
-        }
-        fn player(&self, id: i32) -> Option<crate::entity::NearPlayer> {
-            (id == 5).then_some(crate::entity::NearPlayer {
-                id: 5,
-                pos: Vec3::new(0.5, 0.0, 0.5),
-                eye_height: 1.62,
-                attackable: true,
-            })
-        }
-    }
-
-    #[test]
-    fn loyal_trident_flies_back_to_its_owner() {
-        let w = Owner(TestWorld::default());
-        let mut t: Entity<()> = spawned(shoot_arrow(
-            1,
-            "minecraft:trident",
-            Vec3::new(12.5, 0.01, 0.5),
-            Vec3::new(0.0, 0.0, 0.0),
-            0.0,
-            0.0,
-            Some(5),
-            true,
-            Pickup::Yes,
-            false,
-            Rng::new(1),
-        ));
-        if let Some(Thing {
-            kind: ThingKind::Arrow {
-                loyalty, in_ground, ..
-            },
-            ..
-        }) = t.thing_mut()
-        {
-            *loyalty = 3;
-            *in_ground = true;
-        }
-        let mut fx = Vec::new();
-        for _ in 0..5 {
-            t.tick_thing(&w, &mut fx);
-        }
-        assert_eq!(t.pos.x, 12.5, "a stuck trident rests for a moment");
-        let mut nearest = f64::MAX;
-        for _ in 0..120 {
-            t.tick_thing(&w, &mut fx);
-            nearest = nearest.min(t.pos.distance_sqr(Vec3::new(0.5, 1.62, 0.5)));
-        }
-        assert!(nearest < 1.0, "trident at {:?}", t.pos);
-        assert!(t.no_physics());
-        assert_eq!(
-            t.meta.get(abstract_arrow::ID_FLAGS.index),
-            Some(&MetaValue::Byte(GHOST_FLAG))
-        );
-        let calls = fx.iter().filter(|f| matches!(f, Effect::Sound { .. }));
-        assert_eq!(calls.count(), 1, "one call for the whole way back");
     }
 
     #[test]

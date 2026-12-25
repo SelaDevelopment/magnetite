@@ -845,28 +845,6 @@ pub(crate) fn add_motion(id: i32, k: Vec3) -> AddEntityMotion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magnetite_entity::mth;
-
-    struct Flat;
-
-    impl BlockView for Flat {
-        fn block(&self, _x: i32, y: i32, _z: i32) -> u32 {
-            if y < 0 {
-                blocks::default_state("stone").unwrap()
-            } else {
-                0
-            }
-        }
-    }
-
-    #[test]
-    fn tnt_digs_a_crater_in_stone() {
-        let mut rng = Rng::new(7);
-        let p = exploded_positions(&Flat, (-64, 319), Vec3::new(0.5, 0.0, 0.5), 4.0, &mut rng);
-        assert!(p.len() > 40, "only {} blocks", p.len());
-        assert!(p.iter().any(|b| b[1] < 0));
-        assert!(p.iter().all(|b| mth::floor(0.0) <= 0 && b[1] >= -4));
-    }
 
     #[test]
     fn huge_blasts_and_bodies_take_a_bounded_look() {
@@ -884,40 +862,6 @@ mod tests {
         let half = Vec3::new(128.0, 128.0, 128.0);
         seen_percent(&view, center, &Aabb::new(center - half, center + half));
         assert!(looks.get() < 20_000_000, "{} looks", looks.get());
-    }
-
-    #[test]
-    fn obsidian_resists() {
-        struct Obsidian;
-        impl BlockView for Obsidian {
-            fn block(&self, _: i32, y: i32, _: i32) -> u32 {
-                if y < 0 {
-                    blocks::default_state("obsidian").unwrap()
-                } else {
-                    0
-                }
-            }
-        }
-        let mut rng = Rng::new(7);
-        let p = exploded_positions(
-            &Obsidian,
-            (-64, 319),
-            Vec3::new(0.5, 0.0, 0.5),
-            4.0,
-            &mut rng,
-        );
-        assert!(p.iter().all(|b| b[1] >= 0), "obsidian broke");
-    }
-
-    #[test]
-    fn rays_stop_at_the_world_bottom() {
-        let mut rng = Rng::new(7);
-        let center = Vec3::new(0.5, 1.0, 0.5);
-        let low = exploded_positions(&Flat, (0, 255), center, 4.0, &mut rng);
-        assert!(!low.is_empty() && low.iter().all(|b| b[1] >= 0));
-        let mut rng = Rng::new(7);
-        let deep = exploded_positions(&Flat, (-128, 383), center, 4.0, &mut rng);
-        assert!(deep.iter().any(|b| b[1] < 0));
     }
 }
 

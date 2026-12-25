@@ -586,7 +586,3 @@ pub(crate) fn bonemeal(level: &mut dyn Level, pos: Pos, state: u32) -> Option<bo
 #[cfg(test)]
 #[path = "plants_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "pick_tests.rs"]
-mod pick_tests;

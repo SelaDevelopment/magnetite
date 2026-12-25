@@ -34,12 +34,4 @@ pub fn read_oracle_bytes(name: &str) -> Option<Vec<u8>> {
     }
 }
 
-pub fn float_bits(bits: &str) -> f32 {
-    f32::from_bits(bits.parse::<i32>().expect("float bits") as u32)
-}
-
-pub fn double_bits(bits: &str) -> f64 {
-    f64::from_bits(bits.parse::<i64>().expect("double bits") as u64)
-}
-
 pub const SEEDS: [i64; 3] = [0, 12345, -7242911342975122821];

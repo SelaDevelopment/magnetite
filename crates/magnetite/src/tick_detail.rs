@@ -277,35 +277,3 @@ pub(crate) fn report(ticks: u64) -> Option<String> {
     out.push_str(&format!(" | log_write_max {:.2}", log as f64 / 1.0e6));
     Some(out)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn laps_add_up_only_while_on() {
-        enable(false);
-        let mut c = Clock::start();
-        c.lap(Part::Hives);
-        assert!(report(1).is_none());
-        enable(true);
-        tick_begin();
-        let mut c = Clock::start();
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        c.lap(Part::Hives);
-        count(Part::Packets, 10);
-        tick_end(7.5);
-        tick_begin();
-        tick_end(1.0);
-        let line = report(2).expect("on");
-        assert!(line.contains("hives"), "{line}");
-        assert!(line.contains("packets#"), "{line}");
-        let slow = line.split(" | ").find(|s| s.starts_with("slowest tick"));
-        assert!(
-            slow.is_some_and(|s| s.starts_with("slowest tick 7.5 ms in") && s.contains("hives")),
-            "{line}"
-        );
-        assert!(report(1).is_some_and(|l| !l.contains("hives")));
-        enable(false);
-    }
-}

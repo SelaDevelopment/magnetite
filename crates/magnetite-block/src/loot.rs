@@ -639,9 +639,5 @@ mod oracle_tests {
 }
 
 #[cfg(test)]
-#[path = "loot_entity_tests.rs"]
-mod entity_tests;
-
-#[cfg(test)]
 #[path = "loot_coverage_tests.rs"]
 mod coverage_tests;

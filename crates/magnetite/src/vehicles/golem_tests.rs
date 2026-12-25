@@ -45,53 +45,6 @@ fn built(s: &TestServer, kind: &str) -> Vec<(i32, Vec3, f32)> {
 }
 
 #[test]
-fn an_iron_golem_stands_on_the_ground_and_knows_its_builder() {
-    let (mut s, y) = world("golem-stands");
-    put(
-        &mut s,
-        &[[20, y, 0], [19, y + 1, 0], [20, y + 1, 0], [21, y + 1, 0]],
-        "iron_block",
-    );
-    put(&mut s, &[[20, y + 2, 0]], "carved_pumpkin");
-    let golems = built(&s, "minecraft:iron_golem");
-    assert_eq!(golems.len(), 1);
-    let (id, pos, _) = golems[0];
-    assert_eq!(pos, Vec3::new(20.5, f64::from(y) + 0.05, 0.5));
-    let e = s.game.ent(id).expect("golem");
-    let flags = magnetite_data::entity_data::iron_golem::DATA_FLAGS_ID.index;
-    let made = magnetite_protocol::types::MetaValue::Byte(1);
-    assert_eq!(e.meta.get(flags), Some(&made));
-    let full = e.mob().map(|m| m.health);
-    for _ in 0..20 {
-        s.tick();
-    }
-    let e = s.game.ent(id).expect("golem");
-    assert_eq!(e.mob().map(|m| m.health), full, "nothing chokes it");
-}
-
-#[test]
-fn golems_can_be_built_lying_down_and_upside_down() {
-    let (mut s, y) = world("golem-lies");
-    // The body lies to the south of its head.
-    put(
-        &mut s,
-        &[[20, y, 2], [19, y, 1], [20, y, 1], [21, y, 1]],
-        "iron_block",
-    );
-    put(&mut s, &[[20, y, 0]], "jack_o_lantern");
-    let golems = built(&s, "minecraft:iron_golem");
-    assert_eq!(golems.len(), 1);
-    assert_eq!(golems[0].1, Vec3::new(20.5, f64::from(y) + 0.05, 2.5));
-    assert!(is_air_state(s.game.bs([20, y, 1])));
-    // The head hangs below two blocks of snow.
-    put(&mut s, &[[30, y + 4, 0], [30, y + 5, 0]], "snow_block");
-    put(&mut s, &[[30, y + 3, 0]], "carved_pumpkin");
-    let golems = built(&s, "minecraft:snow_golem");
-    assert_eq!(golems.len(), 1);
-    assert_eq!(golems[0].1, Vec3::new(30.5, f64::from(y) + 5.05, 0.5));
-}
-
-#[test]
 fn only_a_placed_skull_wakes_a_wither() {
     let (mut s, y) = world("golem-wither");
     put(

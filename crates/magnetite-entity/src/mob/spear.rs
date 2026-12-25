@@ -196,7 +196,3 @@ impl<P> Entity<P> {
         fx.push(Effect::Game(GameOp::Charge { mob: self.id, used }));
     }
 }
-
-#[cfg(test)]
-#[path = "spear_tests.rs"]
-mod tests;

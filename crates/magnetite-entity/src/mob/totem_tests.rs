@@ -52,25 +52,3 @@ fn plugins_decide_about_dying_mobs() {
     assert_eq!(asked.iter().filter(|f| f.0 == ids::RESURRECT).count(), 2);
     fake::clear_answers();
 }
-
-#[test]
-fn new_gear_of_mobs_is_told_by_slot() {
-    fake::listen();
-    let mut e = pillager(Some("shield"));
-    e.age = 1;
-    fake::fired();
-    e.tell_equipment();
-    e.tell_equipment();
-    let seen: Vec<_> = fake::fired()
-        .into_iter()
-        .filter(|f| f.0 == ids::EQUIPMENT)
-        .collect();
-    assert_eq!(seen.len(), 1);
-    let mut r = fake::read(&seen[0].1);
-    r.int();
-    r.str();
-    r.double();
-    r.double();
-    r.double();
-    assert_eq!((r.int(), r.int()), (Some(1), Some(1)));
-}

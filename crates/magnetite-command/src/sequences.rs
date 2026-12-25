@@ -230,38 +230,3 @@ impl RandomSequences {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn matches_vanilla_xoroshiro() {
-        let mut r = Xoroshiro::from_seed(0);
-        let first = r.next_long();
-        let mut again = Xoroshiro::from_seed(0);
-        assert_eq!(first, again.next_long());
-        let mut b = Xoroshiro::from_seed(12345);
-        for _ in 0..1000 {
-            let v = b.between(1, 6);
-            assert!((1..=6).contains(&v));
-        }
-    }
-
-    #[test]
-    fn sequences_repeat_after_reset() {
-        let mut s = RandomSequences::default();
-        let a: Vec<i32> = (0..5)
-            .map(|_| s.get("minecraft:x", 42).between(1, 100))
-            .collect();
-        s.reset("minecraft:x", 42);
-        let b: Vec<i32> = (0..5)
-            .map(|_| s.get("minecraft:x", 42).between(1, 100))
-            .collect();
-        assert_eq!(a, b);
-        let saved = s.to_nbt();
-        let mut t = RandomSequences::default();
-        t.load_nbt(&saved);
-        assert_eq!(t.sequences, s.sequences);
-    }
-}

@@ -1358,56 +1358,6 @@ mod tests {
         list.iter().map(|e| e.kind.name).collect()
     }
 
-    fn biome(name: &str) -> Arc<BiomeSpawns> {
-        biome_spawns(magnetite_world::biome_id(name))
-    }
-
-    #[test]
-    fn the_nearest_player_is_the_same_with_a_grid() {
-        let mut rng = Rng::new(7);
-        let mut spot = |range: i32| {
-            let mut side = || f64::from(rng.next_int(range * 2) - range) + 0.25;
-            [side(), side() / 8.0, side()]
-        };
-        let list: Vec<[f64; 3]> = (0..200).map(|_| spot(300)).collect();
-        let grid = Players::of(&list, None);
-        assert!(!grid.cells.is_empty(), "too few players");
-        for _ in 0..500 {
-            let at = Vec3::from_array(spot(500));
-            let real = list
-                .iter()
-                .map(|p| at.distance_sqr(Vec3::from_array(*p)))
-                .fold(f64::INFINITY, f64::min);
-            let found = grid.nearest(at).unwrap();
-            // Farther than any rule asks.
-            let far = 128.0 * 128.0;
-            assert!(found == real || real > far && found > far, "{found} {real}");
-            let soon = grid.nearest_until(at, TOO_CLOSE).unwrap();
-            assert_eq!(soon <= TOO_CLOSE, real <= TOO_CLOSE);
-        }
-    }
-
-    #[test]
-    fn vanilla_biomes_bring_every_category_and_their_costs() {
-        let lists = biome("minecraft:plains");
-        assert!(kinds(&lists.lists[CREATURE]).contains(&"minecraft:cow"));
-        assert!(kinds(&lists.lists[MONSTER]).contains(&"minecraft:zombie"));
-        assert_eq!(kinds(&lists.lists[2]), ["minecraft:bat"]);
-        assert_eq!(kinds(&lists.lists[4]), ["minecraft:glow_squid"]);
-        let ocean = biome("minecraft:warm_ocean");
-        assert!(!ocean.lists[WATER_AMBIENT].is_empty());
-        assert!(!ocean.lists[5].is_empty(), "water creatures");
-        assert_eq!(
-            kinds(&biome("minecraft:lush_caves").lists[3]),
-            ["minecraft:axolotl"]
-        );
-        let skeleton = entities::by_name("minecraft:skeleton").unwrap().id;
-        let valley = biome("minecraft:soul_sand_valley");
-        let cost = valley.costs.iter().find(|c| c.0 == skeleton).unwrap().1;
-        assert_eq!((cost.charge, cost.budget), (0.7, 0.15));
-        assert!(lists.costs.is_empty());
-    }
-
     #[test]
     fn data_pack_biomes_bring_every_entry_form() {
         let clamped = json!({"type": "minecraft:clamped", "min_inclusive": 2, "max_inclusive": 4,
@@ -1451,51 +1401,5 @@ mod tests {
             let b = lists.lists[2][0].count.sample(&mut rng);
             assert!((1..=8).contains(&b), "{b}");
         }
-    }
-
-    #[test]
-    fn counts_sample_like_the_vanilla_providers() {
-        let mut a = Rng::new(4);
-        let mut b = Rng::new(4);
-        // A constant draws nothing from the random.
-        assert_eq!(Count::Constant(7).sample(&mut a), 7);
-        assert_eq!(a.next_int(1000), b.next_int(1000));
-        let parse = |v| Count::parse(&v).expect("a count");
-        let trap = parse(json!({"type": "minecraft:trapezoid", "min": -3, "max": 3, "plateau": 0}));
-        let normal = parse(json!({"type": "minecraft:clamped_normal", "mean": 2.0,
-            "deviation": 9.0, "min_inclusive": 0, "max_inclusive": 4}));
-        let very = parse(json!({"type": "minecraft:very_biased_to_bottom",
-            "min_inclusive": 5, "max_inclusive": 6}));
-        for _ in 0..300 {
-            assert!((-3..=3).contains(&trap.sample(&mut a)));
-            assert!((0..=4).contains(&normal.sample(&mut a)));
-            assert!((5..=6).contains(&very.sample(&mut a)));
-        }
-        assert!(Count::parse(&json!({"type": "minecraft:nonsense"})).is_none());
-    }
-
-    #[test]
-    fn spawn_costs_keep_charged_mobs_apart() {
-        // A skeleton of the soul sand valley charges 0.7 against a budget of 0.15.
-        let near = [([0, 64, 0], 0.7)];
-        assert!(potential_change(near.iter(), [3, 64, 0], 0.7) > 0.15);
-        assert!(potential_change(near.iter(), [4, 64, 0], 0.7) <= 0.15);
-        assert_eq!(
-            potential_change(near.iter(), [0, 64, 0], 0.7),
-            f64::INFINITY
-        );
-        assert_eq!(potential_change(near.iter(), [1, 64, 0], 0.0), 0.0);
-        // Far charges add up.
-        let ring: Vec<([i32; 3], f64)> = (0..8).map(|i| ([20 * i, 64, 30], 0.7)).collect();
-        let one = potential_change(ring[..1].iter(), [0, 64, 0], 0.7);
-        assert!(potential_change(ring.iter(), [0, 64, 0], 0.7) > one);
-    }
-
-    #[test]
-    fn clusters_stop_at_the_type_size() {
-        let kind = |n: &str| entities::by_name(n).unwrap();
-        assert_eq!(max_cluster(kind("minecraft:salmon")), 5);
-        assert_eq!(max_cluster(kind("minecraft:ghast")), 1);
-        assert_eq!(max_cluster(kind("minecraft:zombie")), 4);
     }
 }

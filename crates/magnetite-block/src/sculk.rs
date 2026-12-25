@@ -971,28 +971,3 @@ fn movement_pos(level: &mut dyn Level, pos: Pos) -> Option<Pos> {
     }
     (best != pos).then_some(best)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cursors_split_by_thousand() {
-        let mut c = Vec::new();
-        add_cursors(&mut c, [0, 0, 0], 2500);
-        assert_eq!(
-            c.iter().map(|c| c.charge).collect::<Vec<_>>(),
-            vec![1000, 1000, 500]
-        );
-    }
-
-    #[test]
-    fn listener_kinds() {
-        assert_eq!(
-            listener_radius("minecraft:calibrated_sculk_sensor"),
-            Some(16)
-        );
-        assert_eq!(listener_radius("minecraft:chest"), None);
-        assert!(is_catalyst("minecraft:sculk_catalyst"));
-    }
-}

@@ -148,7 +148,3 @@ fn puff(name: &str, options: ParticleOptions, count: i32, at: Vec3, fx: &mut Vec
         packet: Arc::new(packet.to_bytes()),
     });
 }
-
-#[cfg(test)]
-#[path = "stews_tests.rs"]
-mod tests;

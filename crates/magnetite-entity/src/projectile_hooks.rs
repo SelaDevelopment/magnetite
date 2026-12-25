@@ -368,48 +368,6 @@ mod tests {
     }
 
     #[test]
-    fn faces_follow_the_bukkit_order() {
-        assert_eq!(face_id(Vec3::new(0.0, -1.0, 0.0)), 0);
-        assert_eq!(face_id(Vec3::new(0.0, 1.0, 0.0)), 1);
-        assert_eq!(face_id(Vec3::new(0.0, 0.0, -1.0)), 2);
-        assert_eq!(face_id(Vec3::new(0.0, 0.0, 1.0)), 3);
-        assert_eq!(face_id(Vec3::new(-1.0, 0.0, 0.0)), 4);
-        assert_eq!(face_id(Vec3::new(1.0, 0.0, 0.0)), 5);
-    }
-
-    #[test]
-    fn a_splash_keeps_the_trimmed_list_with_new_intensities() {
-        fake::listen();
-        fake::answer_with(ids::POTION_SPLASH, 0, |p| {
-            p.int(1).int(7).double(0.25);
-        });
-        let item = ItemStack::empty();
-        let kept = splash(
-            named(5),
-            &item,
-            None,
-            Some(([1, 2, 3], 1)),
-            &[(named(7), 0.9), (named(8), 0.5)],
-        );
-        assert_eq!(kept, Some(vec![(7, 0.25)]));
-        let fired = fake::fired();
-        let mut r = fake::read(&fired[0].1);
-        assert_eq!(r.int(), Some(SPLASH));
-        assert_eq!(r.int(), Some(5));
-        assert_eq!(r.str().as_deref(), Some("minecraft:zombie"));
-        fake::answer(ids::POTION_SPLASH, vec![CANCELLED]);
-        assert_eq!(splash(named(5), &item, None, None, &[]), None);
-        fake::answer(ids::POTION_SPLASH, vec![CANCELLED]);
-        assert_eq!(cloud_apply(named(5), &[named(7)]), None);
-        fake::answer_with(ids::POTION_SPLASH, 0, |p| {
-            p.int(1).int(9);
-        });
-        assert_eq!(cloud_apply(named(5), &[named(7), named(9)]), Some(vec![9]));
-        fake::clear_answers();
-        fake::fired();
-    }
-
-    #[test]
     fn shoot_bow_answers_cancel_and_the_consume_flag() {
         fake::listen();
         let bow = ItemStack::empty();

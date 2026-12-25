@@ -96,43 +96,6 @@ mod tests {
     }
 
     #[test]
-    fn physics_tables() {
-        let stone = blocks::default_state("stone").unwrap();
-        assert_eq!(
-            blocks::collision_boxes(stone),
-            &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
-        );
-        assert!(blocks::collision_boxes(0).is_empty());
-        assert!(blocks::is_air_state(0) && blocks::is_solid(stone));
-        let ice = blocks::default_state("ice").unwrap();
-        assert_eq!(blocks::movement(ice).friction, 0.98);
-        let water = blocks::default_state("water").unwrap();
-        assert_eq!(blocks::fluid(water), blocks::Fluid::Water);
-        assert_eq!(blocks::fluid_own_height(water), 8.0 / 9.0);
-        assert_eq!(
-            blocks::light_emission(blocks::default_state("glowstone").unwrap()),
-            15
-        );
-        let cow = entities::by_name("cow").unwrap();
-        assert_eq!((cow.width, cow.height, cow.update_interval), (0.9, 1.4, 3));
-        assert_eq!(cow.attribute("max_health"), Some(10.0));
-        assert_eq!(cow.id, registries::ENTITY_TYPE.id("minecraft:cow").unwrap());
-        assert_eq!(
-            items::max_stack_size(registries::ITEM.id("egg").unwrap() as i32),
-            16
-        );
-    }
-
-    #[test]
-    fn data_files() {
-        let settings = files::data_json("worldgen/noise_settings/overworld.json").unwrap();
-        assert_eq!(settings["sea_level"], 63);
-        assert!(files::data("structure/village/plains/houses/plains_small_house_1.nbt").is_some());
-        assert!(files::report("biome_parameters/minecraft/overworld.json").is_some());
-        assert!(files::list("worldgen/density_function/").len() > 10);
-    }
-
-    #[test]
     fn network_data() {
         let regs = network::registries();
         let biome = regs

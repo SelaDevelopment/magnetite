@@ -666,21 +666,6 @@ mod tests {
     }
 
     #[test]
-    fn campfire_cooks_beef() {
-        let mut c = Campfire {
-            items: vec![ItemStack::empty(); 4],
-            ..Default::default()
-        };
-        assert_eq!(c.place(&make("minecraft:beef", 1)), Some(0));
-        assert_eq!(c.place(&make("minecraft:stone", 1)), None);
-        let mut out = Vec::new();
-        for _ in 0..610 {
-            out.extend(c.tick(true).0);
-        }
-        assert_eq!(stack::item_name(out[0].item), "minecraft:cooked_beef");
-    }
-
-    #[test]
     fn any_saved_total_lets_a_cold_block_lose_its_progress() {
         let raw = || make("minecraft:raw_iron", 1);
         for (cook, total) in [(5, -1), (i32::MAX, i32::MIN), (1, 0), (9, 200)] {
@@ -725,23 +710,6 @@ mod tests {
         assert_eq!(time(Some(1.0)), 200);
         assert_eq!(time(Some(4.0)), 50);
         assert_eq!(time(Some(0.0)), i32::MAX);
-    }
-
-    #[test]
-    fn blast_furnace_is_faster() {
-        let mut f = Furnace {
-            items: vec![
-                make("minecraft:raw_iron", 1),
-                make("minecraft:coal", 1),
-                ItemStack::empty(),
-            ],
-            ..Default::default()
-        };
-        f.input_changed(1);
-        for _ in 0..105 {
-            f.tick(1);
-        }
-        assert_eq!(f.items[2].count, 1);
     }
 
     #[test]

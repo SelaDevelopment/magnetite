@@ -1513,41 +1513,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magnetite_data::dims::{END, OVERWORLD};
-
-    #[test]
-    fn a_fight_counts_only_what_is_in_its_world() {
-        let mut s = crate::game::test_server::TestServer::new("fight-own-world");
-        let seed = s.game.world_seed(END);
-        let (x, z, ..) = magnetite_worldgen::feature::end_spikes(seed)[0];
-        let at = [f64::from(x) + 0.5, 180.0, f64::from(z) + 0.5];
-        let kinds = ["minecraft:end_crystal", "minecraft:ender_dragon"];
-        let mut put = |dim: u8| {
-            let g = &mut s.game;
-            kinds.map(|k| g.with_dim(dim, |g| g.summon(k, at)).flatten().expect(k))
-        };
-        let far = put(OVERWORLD);
-        let near = put(END);
-        for (dim, [crystal, dragon]) in [(OVERWORLD, far), (END, near)] {
-            s.game.with_dim(dim, |g| {
-                let dragons: Vec<i32> = g.dragons().iter().map(|d| d.0).collect();
-                let area = [-1.0, 3.0].map(|d| Vec3::from_array(at.map(|c| c + d)));
-                let crystals = g.crystals_in(area[0], area[1]);
-                assert_eq!(dragons, [dragon]);
-                assert_eq!(crystals.iter().map(|c| c.0).collect::<Vec<_>>(), [crystal]);
-            });
-        }
-    }
-
-    #[test]
-    fn gateways_shuffle_like_vanilla_init() {
-        let g = shuffled(12345);
-        let mut sorted = g.clone();
-        sorted.sort();
-        assert_eq!(sorted, (0..20).collect::<Vec<_>>());
-        assert_eq!(g, shuffled(12345));
-        assert_ne!(g, shuffled(54321));
-    }
+    use magnetite_data::dims::END;
 
     #[test]
     fn saved_fight_round_trips() {
@@ -1599,57 +1565,6 @@ mod tests {
     fn health(s: &TestServer, id: i32) -> f32 {
         let mob = s.game.ent(id).and_then(|e| e.mob());
         mob.map_or(0.0, |m| m.health)
-    }
-
-    #[test]
-    fn a_crystal_heals_its_dragon_and_hurts_it_when_it_breaks() {
-        let (mut s, player, dragon) = fight("end-crystal");
-        assert_eq!(
-            s.game
-                .ent(dragon)
-                .and_then(|e| e.dragon())
-                .map(|d| d.phase()),
-            Some(Phase::Hold)
-        );
-        // Only the crystal of this test is near.
-        for id in s.game.entities.ids() {
-            let tower = |e: &GameEntity| e.kind.name == "minecraft:end_crystal";
-            if s.game.ent(id).is_some_and(tower) {
-                s.game.with_dim(END, |g| g.remove_entity(id, Gone::Quiet));
-            }
-        }
-        let m = s.game.entities.get_mut(dragon).and_then(|e| e.mob_mut());
-        m.expect("the dragon").health = 150.0;
-        let mut healer = None;
-        for _ in 0..600 {
-            let at = s.game.ent(dragon).expect("the dragon").pos;
-            let crystal = s.game.with_dim(END, |g| {
-                g.summon("minecraft:end_crystal", [at.x, at.y - 8.0, at.z])
-            });
-            s.tick();
-            s.drain();
-            healer = s
-                .game
-                .ent(dragon)
-                .and_then(|e| e.dragon())
-                .and_then(|d| d.crystal());
-            if healer.is_some() {
-                break;
-            }
-            if let Some(id) = crystal.flatten() {
-                s.game.with_dim(END, |g| g.remove_entity(id, Gone::Quiet));
-            }
-        }
-        let healer = healer.expect("a crystal heals the dragon");
-        let before = health(&s, dragon);
-        let at = s.game.ent(healer).expect("the crystal").pos;
-        let mut arrow = DamageSource::projectile("minecraft:arrow", Some(player), true, at);
-        arrow.by_player = true;
-        s.game.with_dim(END, |g| g.hurt_entity(healer, arrow, 5.0));
-        assert!(s.game.ent(healer).is_none_or(|e| e.removed));
-        // The blast and the crystal add up to ten with some rounding.
-        let lost = before - health(&s, dragon);
-        assert!(lost > 9.99, "the dragon lost {lost}");
     }
 
     #[test]

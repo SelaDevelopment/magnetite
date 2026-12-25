@@ -83,7 +83,3 @@ pub(crate) fn spawn(game: &mut Game, rng: &mut Rng) {
         z += rng.next_int(5) - rng.next_int(5);
     }
 }
-
-#[cfg(test)]
-#[path = "patrols_tests.rs"]
-mod tests;

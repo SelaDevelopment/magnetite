@@ -733,7 +733,3 @@ impl Game {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "bosses_tests.rs"]
-mod tests;

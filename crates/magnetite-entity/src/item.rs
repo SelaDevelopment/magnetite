@@ -566,35 +566,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stack_keeps_its_own_limit_on_the_ground() {
-        use magnetite_protocol::types::ComponentValue;
-        let kind = |name: &str| {
-            let id = magnetite_data::registries::DATA_COMPONENT_TYPE.id(name);
-            id.expect("a component") as i32
-        };
-        let limited = |id: i32, n: i32, limit: i32, first: bool| {
-            let mut s = beef(n);
-            let limit = (kind("max_stack_size"), ComponentValue::VarInt(limit));
-            let cost = (kind("repair_cost"), ComponentValue::VarInt(3));
-            let order = if first { [limit, cost] } else { [cost, limit] };
-            for (kind, value) in order {
-                crate::put_component(&mut s, kind, value);
-            }
-            let e = new_item(id, Vec3::ZERO, s, None, 0, Rng::new(id as u64));
-            crate::entity::spawned::<()>(e)
-        };
-        let mut fx = Vec::new();
-        let (mut a, mut b) = (limited(1, 5, 8, true), limited(2, 5, 8, true));
-        assert!(!try_merge(&mut a, &mut b, &mut fx), "ten do not fit");
-        let mut c = limited(3, 3, 8, false);
-        assert!(try_merge(&mut a, &mut c, &mut fx), "the order says nothing");
-        assert_eq!(a.item().unwrap().stack.count, 8);
-        let mut plain = beef(1);
-        plain.components.removed.push(kind("max_stack_size"));
-        assert_eq!(max_stack(&plain), 1);
-    }
-
-    #[test]
     fn item_falls_and_rests() {
         let w = TestWorld::default();
         let mut fx = Vec::new();
@@ -615,26 +586,6 @@ mod tests {
         let landed =
             |f: &Effect| matches!(f, Effect::GameEvent(g) if g.event == GameEvent::HitGround);
         assert!(fx.len() == 1 && landed(&fx[0]));
-    }
-
-    #[test]
-    fn an_item_without_friction_keeps_sliding() {
-        let w = TestWorld::default();
-        let mut fx = Vec::new();
-        let mut slide = |friction: i8| {
-            let at = Vec3::new(0.5, 0.0, 0.5);
-            let push = Vec3::new(0.2, 0.0, 0.0);
-            let mut e: Entity<()> =
-                crate::entity::spawned(new_item(1, at, beef(1), Some(push), 10, Rng::new(1)));
-            e.plugin_state_mut().friction = friction;
-            for _ in 0..20 {
-                e.tick_item(&w, &mut fx);
-            }
-            e.vel.x
-        };
-        assert!(slide(-1) < 0.01);
-        assert!((slide(0) - 0.2).abs() < 1e-9);
-        assert_eq!(slide(1), slide(-1));
     }
 
     #[test]

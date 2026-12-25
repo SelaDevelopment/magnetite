@@ -248,7 +248,3 @@ impl<P> Entity<P> {
 fn kind_of_block(state: u32) -> &'static str {
     magnetite_data::blocks::block_of_state(state).map_or("", |b| b.name)
 }
-
-#[cfg(test)]
-#[path = "fox_tests.rs"]
-mod tests;

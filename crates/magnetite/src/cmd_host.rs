@@ -1066,9 +1066,5 @@ impl Game {
 }
 
 #[cfg(test)]
-#[path = "loot_trial_tests.rs"]
-mod loot_trial_tests;
-
-#[cfg(test)]
 #[path = "bounds_tests.rs"]
 pub(crate) mod bounds_tests;

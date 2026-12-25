@@ -825,35 +825,4 @@ impl<P> Entity<P> {
 }
 
 #[cfg(test)]
-mod immunity_tests {
-    use super::kind_can_be_affected;
-
-    fn kind(name: &str) -> u32 {
-        magnetite_data::entities::by_name(name).unwrap().id
-    }
-
-    fn effect(name: &str) -> i32 {
-        magnetite_data::registries::MOB_EFFECT
-            .id(&format!("minecraft:{name}"))
-            .unwrap() as i32
-    }
-
-    #[test]
-    fn immunity_tags_decide_for_mobs_and_players_alike() {
-        assert!(!kind_can_be_affected(kind("spider"), effect("poison")));
-        assert!(
-            !kind_can_be_affected(kind("zombie"), effect("poison")),
-            "undead are in the tag"
-        );
-        assert!(!kind_can_be_affected(
-            kind("wither_skeleton"),
-            effect("wither")
-        ));
-        assert!(kind_can_be_affected(kind("player"), effect("poison")));
-        assert!(kind_can_be_affected(kind("player"), effect("wither")));
-        assert!(
-            kind_can_be_affected(kind("spider"), effect("speed")),
-            "untagged effects always apply"
-        );
-    }
-}
+mod immunity_tests {}

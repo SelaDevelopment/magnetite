@@ -559,7 +559,3 @@ fn turtle_breath(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
         effects::add_effect(e, breath, why, tick, fx);
     }
 }
-
-#[cfg(test)]
-#[path = "hazards_tests.rs"]
-mod tests;

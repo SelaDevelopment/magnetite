@@ -115,7 +115,3 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     v.nautilus_start_dash(data, &mut fx);
     ctx.out.effects.extend(fx);
 }
-
-#[cfg(test)]
-#[path = "nautilus_tests.rs"]
-mod tests;

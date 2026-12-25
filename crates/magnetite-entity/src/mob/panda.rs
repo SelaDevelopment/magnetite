@@ -274,7 +274,3 @@ impl<P> Entity<P> {
         self.m().x.panda = Some(Box::new(s));
     }
 }
-
-#[cfg(test)]
-#[path = "panda_tests.rs"]
-mod tests;

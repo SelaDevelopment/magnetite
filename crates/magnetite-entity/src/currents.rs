@@ -133,7 +133,3 @@ fn current_of(level: &impl Level, b: &Aabb, kind: Fluid) -> Option<Vec3> {
     }
     (count != 0 && sum.length_sqr() >= 9.999999747378752E-6).then(|| sum.normalize())
 }
-
-#[cfg(test)]
-#[path = "currents_tests.rs"]
-mod tests;

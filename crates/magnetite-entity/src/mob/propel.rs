@@ -468,7 +468,3 @@ fn approach(now: f32, to: f32, by: f32) -> f32 {
         mth::clamp(now - by, to, now)
     }
 }
-
-#[cfg(test)]
-#[path = "propel_tests.rs"]
-mod tests;

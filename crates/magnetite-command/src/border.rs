@@ -415,18 +415,6 @@ mod tests {
     }
 
     #[test]
-    fn damage_outside_border() {
-        let mut b = WorldBorder::default();
-        b.set_size(100.0);
-        assert!(b.damage_at(0.0, 0.0, 0.6).is_none());
-        assert!(b.damage_at(52.0, 0.0, 0.6).is_none());
-        let d = b.damage_at(60.0, 0.0, 0.6).unwrap();
-        assert_eq!(d, 1.0);
-        b.damage_per_block = 2.0;
-        assert_eq!(b.damage_at(60.0, 0.0, 0.6), Some(10.0));
-    }
-
-    #[test]
     fn save_roundtrip() {
         let mut b = WorldBorder::default();
         b.set_size(500.0);

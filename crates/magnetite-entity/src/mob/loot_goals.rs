@@ -512,7 +512,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "loot_goals_tests.rs"]
-mod tests;

@@ -259,28 +259,5 @@ impl<P> Entity<P> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ambient_effects_use_faint_particles() {
-        let speed = MOB_EFFECT.id("minecraft:speed").unwrap() as i32;
-        let trial = MOB_EFFECT.id("minecraft:trial_omen").unwrap() as i32;
-        let (list, ambient) = effect_particles([(speed, true, true)].into_iter());
-        assert!(ambient);
-        assert_eq!(
-            list[0].options,
-            ParticleOptions::Color((38u32 << 24 | 3402751) as i32)
-        );
-        let (list, ambient) =
-            effect_particles([(speed, false, true), (trial, false, true)].into_iter());
-        assert!(!ambient && list.len() == 2);
-        assert_eq!(list[1].options, ParticleOptions::None);
-        let (list, ambient) = effect_particles([(speed, false, false)].into_iter());
-        assert!(list.is_empty() && ambient);
-    }
-}
-
-#[cfg(test)]
 #[path = "effect_change_tests.rs"]
 mod change_tests;

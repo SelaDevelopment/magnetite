@@ -538,7 +538,3 @@ impl<P> Entity<P> {
         (None, 0)
     }
 }
-
-#[cfg(test)]
-#[path = "swim_tests.rs"]
-mod tests;

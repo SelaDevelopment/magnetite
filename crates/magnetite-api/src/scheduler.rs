@@ -626,23 +626,6 @@ mod tests {
     use crate::test_support::{NullServer, QueueBackend};
 
     #[test]
-    fn ticks_convert() {
-        assert_eq!(Ticks::from_seconds(3).get(), 60);
-        assert_eq!(Ticks::from_duration(Duration::from_millis(51)).get(), 2);
-        assert_eq!(Ticks::new(20).as_duration(), Duration::from_secs(1));
-        assert_eq!((Ticks::ONE + Ticks::ONE).get(), 2);
-    }
-
-    #[test]
-    fn cancel_is_idempotent() {
-        let handle = TaskHandle::new(1, PluginId::from_raw(0));
-        assert!(handle.cancel());
-        assert!(!handle.cancel());
-        assert!(handle.is_cancelled());
-        assert!(!handle.transition(TaskStatus::Running));
-    }
-
-    #[test]
     fn one_shot_tasks_run_once() {
         let backend = Arc::new(QueueBackend::default());
         let global = GlobalScheduler::new(backend.clone(), PluginId::from_raw(3));

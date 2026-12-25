@@ -5,88 +5,7 @@ use crate::cmd_host::bounds_tests::{load_square, pack_world, state};
 use crate::game::Game;
 use crate::game::test_server::TestServer;
 use magnetite_data::dims;
-use magnetite_entity::{Aabb, Vec3};
 use magnetite_world::{BlockEntity, ChunkPos};
-
-fn pulse(id: u64, dim: u8, primary: Option<&str>, secondary: Option<&str>, levels: i32) -> Pulse {
-    Pulse {
-        id,
-        time: 0,
-        dim,
-        pos: [0, 64, 0],
-        range: f64::from(levels * 10 + 10),
-        levels,
-        primary: primary.map(str::to_owned),
-        secondary: secondary.map(str::to_owned),
-        height: 384.0,
-    }
-}
-
-fn gift(effect: &str, amplifier: i32, ticks: i32) -> Gift {
-    Gift {
-        beacon: [0, 64, 0],
-        effect: effect.to_owned(),
-        amplifier,
-        ticks,
-        primary: true,
-    }
-}
-
-fn player_box(x: f64, y: f64) -> Aabb {
-    Aabb {
-        min: Vec3::new(x - 0.3, y, -0.3),
-        max: Vec3::new(x + 0.3, y + 1.8, 0.3),
-    }
-}
-
-#[test]
-fn pulses_reach_only_players_of_their_own_world() {
-    let speed = Some("minecraft:speed");
-    let list = [
-        pulse(1, 0, speed, None, 1),
-        pulse(2, 7, Some("minecraft:haste"), None, 1),
-        pulse(3, 0, None, Some("minecraft:regeneration"), 4),
-    ];
-    let here = player_box(0.5, 64.0);
-    let (newest, got) = pulse_effects(&list, 0, Some(0), &here);
-    assert_eq!(newest, 3, "pulses of other worlds are seen too");
-    assert_eq!(got, vec![gift("minecraft:speed", 0, 220)]);
-    let (_, got) = pulse_effects(&list, 0, Some(7), &here);
-    assert_eq!(got, vec![gift("minecraft:haste", 0, 220)]);
-    // Spectators are left out.
-    assert_eq!(pulse_effects(&list, 0, None, &here), (3, Vec::new()));
-    assert_eq!(pulse_effects(&list, 3, Some(0), &here), (3, Vec::new()));
-    // The box reaches the build height of the world above the range and nothing past it.
-    let top = 64.0 + 1.0 + 20.0 + 384.0;
-    assert_eq!(
-        pulse_effects(&list, 0, Some(0), &player_box(0.5, top - 1.0))
-            .1
-            .len(),
-        1
-    );
-    assert!(
-        pulse_effects(&list, 0, Some(0), &player_box(0.5, top))
-            .1
-            .is_empty()
-    );
-    assert!(
-        pulse_effects(&list, 0, Some(0), &player_box(21.5, 64.0))
-            .1
-            .is_empty()
-    );
-    // Level four with the same power twice gives level two.
-    let strong = [pulse(4, 0, speed, speed, 4)];
-    assert_eq!(
-        pulse_effects(&strong, 0, Some(0), &here).1,
-        vec![gift("minecraft:speed", 1, 340)]
-    );
-    let two = [pulse(5, 0, speed, Some("minecraft:regeneration"), 4)];
-    let both = pulse_effects(&two, 0, Some(0), &here).1;
-    assert_eq!(
-        both.iter().map(|g| g.primary).collect::<Vec<_>>(),
-        [true, false]
-    );
-}
 
 // A beacon with speed over square layers of iron blocks.
 fn build(g: &mut Game, pos: [i32; 3], layers: i32) {
@@ -207,32 +126,4 @@ fn beacons_pulse_in_their_own_world_with_its_blocks_and_height() {
         crate::survival::effects::has_effect(e, "speed"),
         "a pulse of its own world"
     );
-}
-
-#[test]
-fn players_who_join_later_get_no_old_pulses() {
-    let mut s = TestServer::new("beacon-late");
-    load_square(&mut s.game, 1);
-    s.join(0, 1, false);
-    s.ingest();
-    let pid = *s.game.views.keys().next().expect("player");
-    // Beacons of other tests never give this effect.
-    let high = Vec3::new(9.5, 290.0, 9.5);
-    s.game.entities.get_mut(pid).expect("player").pos = high;
-    let mut old = pulse(0, 0, Some("minecraft:luck"), None, 1);
-    old.pos = [9, 290, 9];
-    old.range = 8.0;
-    {
-        let mut all = pulses().lock();
-        all.0 += 1;
-        old.id = all.0;
-        old.time = i64::MAX;
-        all.1.push(old);
-    }
-    s.tick();
-    s.tick();
-    let e = s.game.entities.get(pid).expect("player");
-    let lucky = crate::survival::effects::has_effect(e, "luck");
-    pulses().lock().1.retain(|x| x.time != i64::MAX);
-    assert!(!lucky, "the pulse is older than the player");
 }

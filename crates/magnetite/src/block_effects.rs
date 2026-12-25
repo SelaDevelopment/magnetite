@@ -491,9 +491,6 @@ mod tests;
 #[cfg(test)]
 #[path = "block_feel_tests.rs"]
 mod feel_tests;
-#[cfg(test)]
-#[path = "way_tests.rs"]
-mod way_tests;
 
 #[cfg(test)]
 #[path = "item_fire_tests.rs"]

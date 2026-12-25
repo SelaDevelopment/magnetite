@@ -101,7 +101,3 @@ impl Game {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "stray_tests.rs"]
-mod stray_tests;

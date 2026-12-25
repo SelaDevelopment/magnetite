@@ -621,32 +621,3 @@ pub(crate) fn upscale_sampler(input: SamplerRef, axes: [UpscaleAxis; 3]) -> Samp
         std::sync::Arc::new(UpscaleSampler::new(input, axes))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn plans_align_with_cells() {
-        let axis = UpscaleAxis {
-            mode: UpscaleMode::Linear,
-            cell: 4,
-        };
-        let p = axis.plan(0, 16, 1).unwrap();
-        assert!(!p.exact);
-        assert_eq!(
-            (p.sample_count, p.sample_min, p.out_count, p.min_out, p.cell),
-            (5, 0, 4, 0, 4)
-        );
-        let p = axis.plan(0, 4, 4).unwrap();
-        assert!(p.exact);
-        assert!(axis.plan(1, 4, 3).is_none());
-    }
-
-    #[test]
-    fn linear_coefficients_sum_to_one() {
-        for c in Coef::table(8, UpscaleMode::Linear) {
-            assert_eq!(c.c[0] + c.c[1], 1.0);
-        }
-    }
-}

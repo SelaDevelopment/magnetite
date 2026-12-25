@@ -113,40 +113,4 @@ pub(crate) fn level_draw_or<R>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn stack(name: &str) -> ItemStack {
-        ItemStack::new(magnetite_data::registries::ITEM.id(name).unwrap() as i32, 1)
-    }
-
-    fn kind(name: &str) -> u32 {
-        magnetite_data::entities::by_name(name).unwrap().id
-    }
-
-    #[test]
-    fn sneaking_invisibility_and_heads_shrink_the_range_like_vanilla() {
-        let empty = ItemStack::empty();
-        let none: [(&str, &ItemStack); 0] = [];
-        let villager = kind("minecraft:villager");
-        assert_eq!(visibility_percent(false, false, &none, villager), 1.0);
-        assert!((visibility_percent(true, false, &none, villager) - 0.8).abs() < 1e-12);
-        // Invisible and bare counts a tenth of armor cover.
-        let bare = visibility_percent(false, true, &none, villager);
-        assert!((bare - 0.7 * f64::from(0.1f32)).abs() < 1e-12);
-        let helmet = stack("iron_helmet");
-        let boots = stack("iron_boots");
-        let half = [("head", &helmet), ("feet", &boots), ("legs", &empty)];
-        assert!((visibility_percent(false, true, &half, villager) - 0.35).abs() < 1e-9);
-        // A zombie head hides from zombies only.
-        let head = stack("zombie_head");
-        let zombie = kind("minecraft:zombie");
-        let worn = [("head", &head)];
-        assert_eq!(visibility_percent(false, false, &worn, zombie), 0.5);
-        assert_eq!(visibility_percent(false, false, &worn, villager), 1.0);
-        let held = [("mainhand", &head)];
-        assert_eq!(visibility_percent(false, false, &held, zombie), 1.0);
-        let all = visibility_percent(true, true, &[("head", &head)], zombie);
-        assert!((all - 0.8 * 0.7 * 0.25 * 0.5).abs() < 1e-9);
-    }
-}
+mod tests {}

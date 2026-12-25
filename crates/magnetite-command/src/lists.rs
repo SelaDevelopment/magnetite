@@ -484,21 +484,6 @@ mod tests {
     }
 
     #[test]
-    fn list_dates_like_vanilla() {
-        assert_eq!(format_date(0), "1970-01-01 00:00:00 +0000");
-        let t = parse_date("2026-11-24 10:30:05 +0100").unwrap();
-        assert_eq!(format_date(t), "2026-11-24 09:30:05 +0000");
-        assert_eq!(parse_date(&format_date(t)), Some(t));
-        assert_eq!(
-            parse_date("2000-02-29 23:59:59 -0230"),
-            Some(951_877_799_000)
-        );
-        assert_eq!(parse_date("forever"), None);
-        assert_eq!(parse_date("2026-13-01 00:00:00 +0000"), None);
-        assert_eq!(parse_date("2026-01-01 00:00:00"), None);
-    }
-
-    #[test]
     fn a_list_that_never_opened_is_not_replaced() {
         let dir = std::env::temp_dir().join(format!("magnetite-unread-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

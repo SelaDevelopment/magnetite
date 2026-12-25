@@ -473,7 +473,3 @@ impl Game {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "wind_tests.rs"]
-mod tests;

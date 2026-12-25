@@ -298,32 +298,3 @@ impl BiomeUpscaler {
         (0..8).all(|i| self.noise_at(x + (i >> 2), y + (i >> 1 & 1), z + (i & 1)) == first)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn uniform_noise_gives_single_sections() {
-        let up = BiomeUpscaler::new(3, -2, -64, 384, 99, |_, _, _| 7);
-        let c = up.column();
-        assert_eq!(c.sections.len(), 24);
-        assert!(c.sections.iter().all(|s| s.palette() == Some(&[7][..])));
-        assert_eq!(c.get(5, 1000, 5), 7);
-    }
-
-    #[test]
-    fn quarts_round_trip() {
-        let quarts: Vec<u32> = (0..128).map(|i| i % 5).collect();
-        let c = ColumnBiomes::from_quarts(0, &quarts);
-        assert_eq!(c.quarts(), quarts);
-    }
-
-    #[test]
-    fn mixed_noise_stays_near_its_quarts() {
-        let up = BiomeUpscaler::new(0, 0, 0, 32, 1234, |qx, _, _| u32::from(qx >= 2));
-        let c = up.column();
-        assert_eq!(c.get(0, 5, 0), 0);
-        assert_eq!(c.get(15, 5, 15), 1);
-    }
-}

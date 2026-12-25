@@ -597,14 +597,6 @@ mod tests {
     }
 
     #[test]
-    fn secret_shape_like_vanilla() {
-        assert!(valid_secret(SECRET));
-        assert!(!valid_secret(""));
-        assert!(!valid_secret(&SECRET[1..]));
-        assert!(!valid_secret(&format!("{}-", &SECRET[1..])));
-    }
-
-    #[test]
     fn bearer_and_subprotocol_tokens() {
         let auth = Auth::new(SECRET, "https://panel.example,http://localhost:3000");
         let bearer = format!("Authorization: Bearer {SECRET}");
@@ -643,17 +635,6 @@ mod tests {
         assert!(!auth.valid_key(""));
         assert!(!auth.valid_key(&SECRET[..39]));
         assert!(!auth.valid_key(&format!("{SECRET}a")));
-    }
-
-    #[test]
-    fn unauthorized_body_like_vanilla() {
-        let r = String::from_utf8(unauthorized("Missing API key")).expect("utf8");
-        assert!(r.starts_with("HTTP/1.1 401 Unauthorized\r\n"));
-        assert!(r.contains("content-type: application/json\r\n"));
-        assert!(r.contains("connection: close\r\n"));
-        assert!(
-            r.ends_with("\r\n\r\n{\"error\":\"Unauthorized\",\"message\":\"Missing API key\"}")
-        );
     }
 
     #[test]

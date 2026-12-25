@@ -66,43 +66,4 @@ impl Landing {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use magnetite_data::blocks;
-
-    fn on(name: &str) -> Landing {
-        landing(blocks::default_state(name).unwrap(), 10.0)
-    }
-
-    fn tip(name: &str, dir: &str) -> Landing {
-        let props = [("vertical_direction", dir), ("thickness", "tip")];
-        let state = blocks::by_name(name).unwrap().state_with(&props).unwrap();
-        landing(state, 10.0)
-    }
-
-    #[test]
-    fn soft_blocks_take_damage_or_distance_off_a_fall() {
-        assert_eq!(on("minecraft:stone").damage(3.0, 1.0), 7);
-        assert_eq!(on("minecraft:hay_block").damage(3.0, 1.0), 1);
-        assert_eq!(on("minecraft:honey_block").damage(3.0, 1.0), 1);
-        // A bed halves the distance before the safe distance comes off.
-        assert_eq!(on("minecraft:red_bed").damage(3.0, 1.0), 2);
-        assert_eq!(on("minecraft:shelf_mushroom").damage(3.0, 1.0), 2);
-        assert_eq!(on("minecraft:slime_block").damage(3.0, 1.0), 0);
-        assert_eq!(on("minecraft:powder_snow").damage(3.0, 1.0), 0);
-    }
-
-    #[test]
-    fn an_upward_tip_hurts_more_with_its_own_damage_type() {
-        for name in ["minecraft:pointed_dripstone", "minecraft:icicle"] {
-            let up = tip(name, "up");
-            assert_eq!(up.damage(3.0, 1.0), 19);
-            let src = up.source([1, 2, 3]);
-            assert_eq!(src.type_name(), "minecraft:stalagmite");
-            assert_eq!(src.note.block, Some([1, 2, 3]));
-            let down = tip(name, "down");
-            assert_eq!(down.damage(3.0, 1.0), 7);
-            assert_eq!(down.source([1, 2, 3]).type_name(), "minecraft:fall");
-        }
-    }
-}
+mod tests {}

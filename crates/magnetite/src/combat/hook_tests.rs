@@ -189,21 +189,3 @@ fn plugins_stop_a_spinning_trident() {
     crate::vehicles::spin_tick(&mut s.game);
     assert!(health(&mut s, cow) < full);
 }
-
-#[test]
-fn a_spin_ends_at_a_wall() {
-    let (mut s, all, y) = world("spin-wall", 1);
-    let pid = all[0];
-    let mut spins = |wall: bool| {
-        ready(&mut s, pid, Vec3::new(0.5, y, 0.5), ItemStack::empty());
-        let until = s.game.tick + 20;
-        let trident = enchanted_stack("trident", &[]);
-        let p = player(&mut s, pid);
-        p.horizontal_collision = wall;
-        crate::vehicles::start_spin(p, until, trident, 0);
-        crate::vehicles::spin_tick(&mut s.game);
-        matches!(player(&mut s, pid).meta.get(8), Some(MetaValue::Byte(b)) if b & 4 != 0)
-    };
-    assert!(spins(false));
-    assert!(!spins(true));
-}

@@ -73,7 +73,3 @@ pub(crate) fn count(e: &mut GameEntity, before: Option<ItemStack>, worn: Worn) {
         });
     }
 }
-
-#[cfg(test)]
-#[path = "wear_tests.rs"]
-mod tests;

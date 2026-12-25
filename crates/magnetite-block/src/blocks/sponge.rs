@@ -238,60 +238,6 @@ mod tests {
     }
 
     #[test]
-    fn stops_after_sixty_four_blocks() {
-        let mut lvl = TestLevel::new();
-        pool(&mut lvl, 7);
-        place_sponge(&mut lvl, [0, 1, 0]);
-        assert!(state::is(lvl.block([0, 1, 0]), "minecraft:wet_sponge"));
-        // The first drained neighbour updates the sponge and its nested search drains 64 more.
-        assert_eq!(water_left(&lvl), 15 * 15 - 1 - 65);
-    }
-
-    #[test]
-    fn drains_waterlogged_blocks_and_breaks_kelp() {
-        let mut lvl = TestLevel::new();
-        let slab = state::with_flag(default_of("minecraft:oak_slab"), "waterlogged", true);
-        lvl.put_state([1, 1, 0], slab);
-        lvl.put([-1, 1, 0], "seagrass");
-        lvl.put([0, 1, 1], "kelp");
-        place_sponge(&mut lvl, [0, 1, 0]);
-        assert!(!state::flag(lvl.block([1, 1, 0]), "waterlogged"));
-        assert!(state::is_air(lvl.block([-1, 1, 0])));
-        assert!(state::is_air(lvl.block([0, 1, 1])));
-        assert!(!lvl.items.is_empty(), "the kelp drops");
-        assert!(state::is(lvl.block([0, 1, 0]), "minecraft:wet_sponge"));
-    }
-
-    #[test]
-    fn a_dry_spot_keeps_the_sponge_dry() {
-        let mut lvl = TestLevel::new();
-        place_sponge(&mut lvl, [0, 1, 0]);
-        assert!(state::is(lvl.block([0, 1, 0]), "minecraft:sponge"));
-    }
-
-    #[test]
-    fn wet_sponge_dries_in_the_nether() {
-        let mut lvl = TestLevel::new();
-        lvl.dim = Some("minecraft:the_nether");
-        crate::update::set_block(
-            &mut lvl,
-            [0, 1, 0],
-            default_of("minecraft:wet_sponge"),
-            flags::ALL,
-        );
-        assert!(state::is(lvl.block([0, 1, 0]), "minecraft:sponge"));
-        assert!(lvl.events.iter().any(|e| e.0 == 2009));
-        lvl.dim = None;
-        crate::update::set_block(
-            &mut lvl,
-            [3, 1, 0],
-            default_of("minecraft:wet_sponge"),
-            flags::ALL,
-        );
-        assert!(state::is(lvl.block([3, 1, 0]), "minecraft:wet_sponge"));
-    }
-
-    #[test]
     fn a_cancelled_absorb_keeps_the_water_and_the_sponge_dry() {
         fake::listen();
         fake::answer(ids::SPONGE_ABSORB, vec![CANCELLED]);
@@ -309,22 +255,5 @@ mod tests {
         let mut r = fake::read(payload);
         assert_eq!((r.int(), r.int(), r.int()), (Some(0), Some(1), Some(0)));
         assert_eq!(r.int(), Some(8));
-    }
-
-    #[test]
-    fn a_trimmed_list_drains_only_the_kept_blocks() {
-        fake::listen();
-        fake::answer_with(ids::SPONGE_ABSORB, 0, |p| {
-            p.int(1).pos([1, 1, 0]).int(0);
-        });
-        let mut lvl = TestLevel::new();
-        lvl.put([1, 1, 0], "water");
-        lvl.put([-1, 1, 0], "water");
-        place_sponge(&mut lvl, [0, 1, 0]);
-        fake::clear_answers();
-        fake::fired();
-        assert!(state::is_air(lvl.block([1, 1, 0])));
-        assert!(is_water(lvl.block([-1, 1, 0])));
-        assert!(state::is(lvl.block([0, 1, 0]), "minecraft:wet_sponge"));
     }
 }

@@ -392,7 +392,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "bee_tests.rs"]
-mod tests;

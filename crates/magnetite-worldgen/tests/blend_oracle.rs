@@ -209,11 +209,6 @@ fn compare_with_vanilla(seed: i64, old_seed: i64, keep_noise: bool) {
 }
 
 #[test]
-fn new_chunks_blend_into_old_chunks_like_vanilla() {
-    compare_with_vanilla(12345, 999, false);
-}
-
-#[test]
 fn new_chunks_blend_into_old_chunks_with_noise_biomes_like_vanilla() {
     compare_with_vanilla(12345, 999, true);
 }

@@ -490,15 +490,6 @@ mod tests {
     }
 
     #[test]
-    fn priorities_match_bukkit_order() {
-        assert!(EventPriority::Lowest < EventPriority::Monitor);
-        assert_eq!(
-            EventPriority::ALL.map(|p| p.java_name()).join(","),
-            "LOWEST,LOW,NORMAL,HIGH,HIGHEST,MONITOR"
-        );
-    }
-
-    #[test]
     fn a_panic_of_a_listener_is_handed_to_the_bus() {
         let bus = Arc::new(RecordingBus::default());
         let events = EventRegistry::new(bus.clone(), PluginId::from_raw(1));

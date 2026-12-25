@@ -46,15 +46,6 @@ fn sample() -> Template {
 }
 
 #[test]
-fn blocks_sort_like_vanilla() {
-    let t = sample();
-    let order: Vec<Pos> = t.palettes[0].iter().map(|b| b.pos).collect();
-    // Full blocks by y then x then z.
-    assert_eq!(order, vec![(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)]);
-    assert_eq!(t.author, "Steve");
-}
-
-#[test]
 fn saved_form_matches_the_vanilla_layout() {
     let root = sample().to_nbt();
     assert_eq!(

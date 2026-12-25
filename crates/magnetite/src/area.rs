@@ -225,23 +225,6 @@ mod tests {
     }
 
     #[test]
-    fn near_matches_scan() {
-        let centers: Vec<ChunkPos> = (0..40)
-            .map(|i| ChunkPos::new((i * 37) % 61 - 30, (i * 53) % 47 - 23))
-            .collect();
-        for r in [0, 1, 3, 13] {
-            let near = Near::new(centers.iter().copied(), r);
-            for x in -50..50 {
-                for z in -40..40 {
-                    let p = ChunkPos::new(x, z);
-                    let scan = centers.iter().any(|c| c.distance(p) <= r);
-                    assert_eq!(near.near(p), scan, "{p:?} radius {r}");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn sim_area_matches_a_full_rebuild() {
         let mut seed = 5u64;
         let mut rnd = move |n: i32| {

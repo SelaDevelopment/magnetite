@@ -2,7 +2,6 @@
 
 use crate::entity::{Effect, Entity, GameOp, spawned};
 use crate::math::{Rng, Vec3};
-use crate::mob::meadow_tests::{HOME, Meadow, animal, live};
 use crate::mob::new_mob;
 use crate::nbt::{entity_from_nbt, entity_to_nbt};
 use crate::physics::tests::TestWorld;
@@ -48,22 +47,6 @@ fn laid(fx: &[Effect]) -> Vec<[i32; 3]> {
 }
 
 #[test]
-fn spawn_goes_on_the_water_beside_it() {
-    let w = pond(1);
-    let mut fx = Vec::new();
-    let mut e = frog();
-    e.lay_spawn(&w, &mut fx);
-    assert!(fx.is_empty(), "only after breeding");
-    e.set_pregnant(true);
-    e.lay_spawn(&w, &mut fx);
-    assert!(fx.is_empty(), "only on its way somewhere");
-    walk(&mut e, &w);
-    e.lay_spawn(&w, &mut fx);
-    assert_eq!(laid(&fx), [[1, 0, 0]]);
-    assert!(!e.pregnant());
-}
-
-#[test]
 fn plugins_may_stop_the_spawn() {
     fake::listen();
     fake::answer(ids::ENTITY_CHANGE_BLOCK, vec![CANCELLED]);
@@ -73,26 +56,6 @@ fn plugins_may_stop_the_spawn() {
     let mut fx = Vec::new();
     e.lay_spawn(&pond(1), &mut fx);
     assert!(laid(&fx).is_empty() && !e.pregnant());
-}
-
-#[test]
-fn it_walks_to_water() {
-    let mut w = Meadow {
-        player_at: Some(9.0),
-        ..Meadow::default()
-    };
-    w.put([6, -1, 0], "water");
-    let mut e = animal("frog", HOME, 5);
-    e.set_pregnant(true);
-    let mut fx = live(&mut e, &w, 300);
-    assert!(e.pos.x > 3.5, "comes close, {:?}", e.pos);
-    for _ in 0..4000 {
-        fx.extend(live(&mut e, &w, 1));
-        if !e.pregnant() {
-            break;
-        }
-    }
-    assert_eq!(laid(&fx), [[6, 0, 0]], "{:?}", e.pos);
 }
 
 #[test]

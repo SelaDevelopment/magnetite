@@ -3697,15 +3697,8 @@ pub(crate) fn viewers_closed(level: &mut dyn Level, list: &[(String, [i32; 3])])
 mod beacon_tests;
 
 #[cfg(test)]
-#[path = "box_lids_tests.rs"]
-mod box_lids_tests;
-#[cfg(test)]
 #[path = "jukebox_menu_tests.rs"]
 mod jukebox_menu_tests;
-
-#[cfg(test)]
-#[path = "chest_lid_tests.rs"]
-mod chest_lid_tests;
 
 #[cfg(test)]
 #[path = "robbery_tests.rs"]

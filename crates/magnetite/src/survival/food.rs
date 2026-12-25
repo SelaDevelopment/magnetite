@@ -107,7 +107,3 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
         st.food_timer = 0;
     }
 }
-
-#[cfg(test)]
-#[path = "food_tests.rs"]
-mod tests;

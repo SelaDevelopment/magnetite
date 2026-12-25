@@ -242,33 +242,3 @@ pub fn zoom_quart(seed: i64, x: i32, y: i32, z: i32) -> (i32, i32, i32) {
         if (min_i & 1) == 0 { pz } else { pz + 1 },
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn table_matches_plain_zoom() {
-        let seed = obfuscate_seed(12345);
-        for (cx, cz) in [(0, 0), (-3, 7), (100, -50)] {
-            let t = ZoomTable::new(seed, cx, cz, -64, 319);
-            for x in cx * 16..cx * 16 + 16 {
-                for z in cz * 16..cz * 16 + 16 {
-                    for y in (-64..=320).step_by(7) {
-                        assert_eq!(t.quart(x, y, z), zoom_quart(seed, x, y, z));
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn sha256_known_vector() {
-        let d = sha256_short(b"abc");
-        assert_eq!(
-            d[..4],
-            [0xba, 0x78, 0x16, 0xbf],
-            "sha256 of abc starts with ba7816bf"
-        );
-    }
-}

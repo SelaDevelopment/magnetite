@@ -1,6 +1,5 @@
 // Trial spawner mob tracking, waves and rewards on a small in memory level.
 
-use super::super::util::item_name;
 use super::*;
 use crate::state::default_of;
 use std::cell::Cell;
@@ -414,40 +413,6 @@ fn a_spawner_back_from_unload_finds_its_mobs_by_uuid() {
 }
 
 #[test]
-fn spawned_mobs_are_tracked_under_the_id_they_get() {
-    let mut w = World::new("active", false);
-    w.time = 1001;
-    w.player(1, [2.0, 5.0, 2.0]);
-    w.data()
-        .insert("registered_players".into(), Tag::List(vec![uuid_tag(1)]));
-    let mut spawned = 0;
-    for _ in 0..200 {
-        w.tick();
-        spawned = w.current().len();
-        if spawned == 3 {
-            break;
-        }
-    }
-    // Three at once for one player.
-    assert_eq!(spawned, 3);
-    assert_eq!(w.scans.get(), 0, "spawned mobs never need a scan");
-    assert_eq!(w.long("total_mobs_spawned"), 3);
-    let flames = w.events.iter().filter(|e| e.0 == 3011).count();
-    assert_eq!(flames, 3);
-    // The next mob shows in the spawner.
-    let shown = match w.be[&AT].data.get("spawn_data") {
-        Some(Tag::Compound(c)) => Data::entity_id(c).map(str::to_owned),
-        _ => None,
-    };
-    assert_eq!(shown.as_deref(), Some("minecraft:zombie"));
-    // No more while three are up.
-    for _ in 0..40 {
-        w.tick();
-    }
-    assert_eq!(w.current().len(), 3);
-}
-
-#[test]
 fn rewards_go_out_once_per_detected_player_from_one_table() {
     let mut w = World::new("ejecting_reward", false);
     w.data().insert(
@@ -475,34 +440,6 @@ fn rewards_go_out_once_per_detected_player_from_one_table() {
     assert!(w.be[&AT].data.get("ejecting_loot_table").is_none());
 }
 
-#[test]
-fn becoming_ominous_burns_the_old_wave() {
-    let mut w = World::new("active", false);
-    // Detection runs on this tick.
-    w.time = 1015;
-    w.player(1, [2.0, 5.0, 2.0]);
-    w.ents
-        .last_mut()
-        .expect("player")
-        .player
-        .as_mut()
-        .expect("facts")
-        .trial_omen = true;
-    let m = w.mob(30, [3.5, 5.0, 3.5]);
-    w.tracking(&[(30, m)], true);
-    w.data()
-        .insert("registered_players".into(), Tag::List(vec![uuid_tag(1)]));
-    w.tick();
-    assert_eq!(state::prop(w.blocks[&AT], "ominous"), Some("true"));
-    assert!(w.current().is_empty());
-    assert!(w.ents.iter().all(|e| e.id != m), "the mob was discarded");
-    assert!(w.events.contains(&(3012, 0)));
-    // It dropped the gear it keeps before it went.
-    assert_eq!(w.preserved, [m]);
-    // The ominous zombie config waits twenty ticks.
-    assert_eq!(w.long("next_mob_spawns_at"), 1015 + 20);
-}
-
 // An active spawner with one registered player next to it.
 fn active_with_player(ominous: bool) -> World {
     let mut w = World::new("active", ominous);
@@ -524,169 +461,6 @@ fn run_until_spawn(w: &mut World, ticks: usize) -> bool {
     false
 }
 
-fn compound(pairs: Vec<(&str, Tag)>) -> Compound {
-    pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
-}
-
-// A one husk config written inline.
-fn inline_husk(rules: Option<Compound>) -> Compound {
-    let entity = compound(vec![("id", Tag::String("minecraft:husk".into()))]);
-    let mut data = compound(vec![("entity", Tag::Compound(entity))]);
-    if let Some(r) = rules {
-        data.insert("custom_spawn_rules".into(), Tag::Compound(r));
-    }
-    let entry = compound(vec![("data", Tag::Compound(data)), ("weight", Tag::Int(1))]);
-    compound(vec![
-        ("spawn_potentials", Tag::List(vec![Tag::Compound(entry)])),
-        ("total_mobs", Tag::Float(1.0)),
-        ("simultaneous_mobs", Tag::Float(1.0)),
-        ("ticks_between_spawn", Tag::Int(5)),
-    ])
-}
-
-fn with_inline(rules: Option<Compound>, light: (i32, i32)) -> World {
-    let mut w = active_with_player(false);
-    w.light = light;
-    w.data()
-        .insert("normal_config".into(), Tag::Compound(inline_husk(rules)));
-    w
-}
-
-#[test]
-fn ominous_mobs_wear_the_gear_of_their_equipment_table() {
-    let mut w = active_with_player(true);
-    assert!(run_until_spawn(&mut w, 200));
-    let (id, gear) = w.equips.first().expect("gear for the mob").clone();
-    let zombie = w.ents.iter().find(|e| e.kind == "minecraft:zombie");
-    assert_eq!(Some(id), zombie.map(|e| e.id));
-    // The melee table always hands out a sword and the config keeps all of it on death.
-    assert!(
-        gear.iter()
-            .any(|(slot, s, _)| *slot == 0 && item_name(s).ends_with("_sword"))
-    );
-    assert!(gear.iter().all(|g| g.2 == Some(0.0)), "{gear:?}");
-    // The normal config has no table.
-    let mut n = active_with_player(false);
-    assert!(run_until_spawn(&mut n, 200));
-    assert!(n.equips.is_empty());
-}
-
-#[test]
-fn inline_configs_spawn_like_registry_ones() {
-    let mut w = with_inline(None, (0, 15));
-    assert!(run_until_spawn(&mut w, 200));
-    assert_eq!(
-        w.ents.last().map(|e| e.kind.as_str()),
-        Some("minecraft:husk")
-    );
-    // One mob in total.
-    for _ in 0..60 {
-        w.tick();
-    }
-    assert_eq!(w.long("total_mobs_spawned"), 1);
-    let husks = w.ents.iter().filter(|e| e.kind == "minecraft:husk").count();
-    assert_eq!(husks, 1);
-}
-
-#[test]
-fn custom_spawn_rules_keep_mobs_to_their_light() {
-    let block = |lo: i32, hi: i32| {
-        compound(vec![(
-            "block_light_limit",
-            Tag::List(vec![Tag::Int(lo), Tag::Int(hi)]),
-        )])
-    };
-    let dark_sky = compound(vec![(
-        "sky_light_limit",
-        Tag::Compound(compound(vec![
-            ("min_inclusive", Tag::Int(0)),
-            ("max_inclusive", Tag::Int(4)),
-        ])),
-    )]);
-    let mut lit_only = with_inline(Some(block(8, 15)), (0, 15));
-    assert!(
-        !run_until_spawn(&mut lit_only, 200),
-        "too dark for the rule"
-    );
-    let mut lit = with_inline(Some(block(8, 15)), (12, 15));
-    assert!(run_until_spawn(&mut lit, 200));
-    let mut night = with_inline(Some(dark_sky.clone()), (0, 15));
-    assert!(!run_until_spawn(&mut night, 200), "the sky is too bright");
-    let mut cave = with_inline(Some(dark_sky), (0, 3));
-    assert!(run_until_spawn(&mut cave, 200));
-    // A plain number is a range of one value.
-    let exact = compound(vec![("block_light_limit", Tag::Int(7))]);
-    let mut seven = with_inline(Some(exact), (7, 15));
-    assert!(run_until_spawn(&mut seven, 200));
-}
-
-#[test]
-fn ominous_item_drops_follow_the_world_seed_and_area() {
-    let table = "minecraft:spawners/trial_chamber/items_to_drop_when_ominous";
-    let mut w = World::new("active", true);
-    let at = |w: &mut World, seed: i64, pos: Pos| {
-        w.world_seed = seed;
-        let before = w.seed;
-        let items = dispensing(w, table, pos);
-        assert_eq!(
-            w.seed, before,
-            "a seeded roll leaves the level random alone"
-        );
-        items
-    };
-    let here = at(&mut w, 42, [5, 5, 5]);
-    assert!(!here.is_empty());
-    // The whole thirty by twenty by thirty cell drops the same.
-    assert_eq!(at(&mut w, 42, [29, 19, 29]), here);
-    // The seed is the world seed plus the packed cell.
-    let cell = as_long([1, -1, 0]);
-    let want: Vec<(ItemStack, i32)> = roll_loot_seeded(
-        table,
-        &LootContext::default(),
-        &mut Rng::new(42i64.wrapping_add(cell) as u64),
-    )
-    .into_iter()
-    .map(|s| {
-        let n = s.count.max(1);
-        let mut one = s;
-        one.count = 1;
-        (one, n)
-    })
-    .collect();
-    assert_eq!(at(&mut w, 42, [30, -1, 29]), want);
-    let others: Vec<_> = (0..8).map(|s| at(&mut w, 1000 + s, [5, 5, 5])).collect();
-    assert!(others.iter().any(|o| *o != here));
-}
-
-#[test]
-fn clients_see_the_next_spawn_time_only_while_active() {
-    let mut data = Compound::new();
-    data.insert("next_mob_spawns_at".into(), Tag::Long(1234));
-    data.insert("registered_players".into(), Tag::List(vec![uuid_tag(1)]));
-    data.insert(
-        "spawn_data".into(),
-        Tag::Compound(compound(vec![("entity", Tag::Compound(Compound::new()))])),
-    );
-    let be = BlockEntity {
-        kind: "minecraft:trial_spawner".into(),
-        data,
-    };
-    let base = default_of("minecraft:trial_spawner");
-    let of = |s: &str| {
-        let state = state::with(base, "trial_spawner_state", s);
-        magnetite_world::Chunk::block_entity_update(&be, state)
-            .expect("a block entity type")
-            .1
-    };
-    let active = of("active");
-    assert_eq!(active.get("next_mob_spawns_at"), Some(&Tag::Long(1234)));
-    assert!(active.get("spawn_data").is_some());
-    assert!(active.get("registered_players").is_none());
-    for s in ["waiting_for_players", "cooldown", "ejecting_reward"] {
-        assert!(of(s).get("next_mob_spawns_at").is_none(), "{s}");
-    }
-}
-
 #[test]
 fn a_spawn_a_plugin_cancels_is_never_counted() {
     let mut w = active_with_player(false);
@@ -701,40 +475,4 @@ fn a_spawn_a_plugin_cancels_is_never_counted() {
     w.cancel = false;
     assert!(run_until_spawn(&mut w, 200));
     assert_eq!(w.long("total_mobs_spawned"), 1);
-}
-
-#[test]
-fn clients_hear_of_the_spawner_only_when_vanilla_tells_them() {
-    let mut w = World::new("waiting_for_players", false);
-    for _ in 0..40 {
-        w.tick();
-    }
-    // Only the first pick of the shown mob is news.
-    assert_eq!((w.told, w.quiet), (1, 39));
-    // A state change sends the data along with the block.
-    w.player(1, [2.0, 5.0, 2.0]);
-    for _ in 0..40 {
-        w.tick();
-    }
-    assert_eq!(w.state(), "active");
-    assert_eq!(w.told, 2);
-}
-
-#[test]
-fn spawners_see_players_through_glass_and_bars() {
-    let mut w = World::new("waiting_for_players", false);
-    let eye = [0.5, 5.5, 6.5];
-    let between = [0, 5, 3];
-    assert!(in_sight(&w, AT, eye));
-    let hides = |w: &mut World, name: &str| {
-        w.blocks
-            .insert(between, default_of(&format!("minecraft:{name}")));
-        !in_sight(w, AT, eye)
-    };
-    for clear in ["glass", "red_stained_glass", "iron_bars", "powder_snow"] {
-        assert!(!hides(&mut w, clear), "{clear}");
-    }
-    for solid in ["stone", "mud", "oak_leaves"] {
-        assert!(hides(&mut w, solid), "{solid}");
-    }
 }

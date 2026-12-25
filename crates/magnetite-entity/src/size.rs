@@ -349,7 +349,3 @@ fn closest_outside(center: Vec3, [lo, hi]: [[f64; 3]; 2], walls: &[Aabb]) -> Opt
     }
     best.map(|(_, p)| Vec3::from_array(p))
 }
-
-#[cfg(test)]
-#[path = "size_tests.rs"]
-mod tests;

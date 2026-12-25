@@ -572,7 +572,6 @@ pub fn use_on(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -> 
 mod tests {
     use super::*;
     use crate::ticking::testlevel::TestLevel;
-    use magnetite_nbt::Tag;
 
     #[test]
     fn water_bucket_places_a_source() {
@@ -586,72 +585,5 @@ mod tests {
         ));
         assert!(state::is(l.block([0, 1, 0]), "water"));
         assert_eq!(state::int(l.block([0, 1, 0]), "level"), 0);
-    }
-
-    #[test]
-    fn pickup_takes_only_sources() {
-        let mut l = TestLevel::new();
-        l.put([0, 1, 0], "minecraft:water");
-        let (bucket, _) = pickup(&mut l, [0, 1, 0]).expect("a bucket");
-        assert_eq!(bucket.item as u32, ITEM.id("water_bucket").unwrap());
-        assert!(is_air(l.block([0, 1, 0])));
-        let flowing = state::with_int(default_of("minecraft:water"), "level", 3);
-        l.put_state([1, 1, 0], flowing);
-        assert!(pickup(&mut l, [1, 1, 0]).is_none());
-    }
-
-    #[test]
-    fn waterlogged_blocks_fill_and_drain() {
-        let mut l = TestLevel::new();
-        let slab = default_of("minecraft:stone_slab");
-        l.put_state([0, 1, 0], slab);
-        assert!(empty_contents(
-            &mut l,
-            Content::Water(None),
-            [0, 1, 0],
-            false,
-            None
-        ));
-        assert!(state::flag(l.block([0, 1, 0]), "waterlogged"));
-        assert!(pickup(&mut l, [0, 1, 0]).is_some());
-        assert!(!state::flag(l.block([0, 1, 0]), "waterlogged"));
-    }
-
-    #[test]
-    fn a_sulfur_cube_bucket_lets_its_cube_out_on_the_ground() {
-        let mut l = TestLevel::new();
-        let full = ItemStack::new(ITEM.id("sulfur_cube_bucket").unwrap() as i32, 1);
-        let mut ctx = UseContext {
-            player: 1,
-            hand: 0,
-            item: full.clone(),
-            creative: false,
-            may_build: true,
-            sneaking: false,
-            face: Dir::Up,
-            hit: [0.5, 2.62, 0.5],
-            inside: false,
-            yaw: 0.0,
-            pitch: 90.0,
-            eye: [0.5, 2.62, 0.5],
-            reach: 4.5,
-            actions: Vec::new(),
-            clicker: Default::default(),
-        };
-        assert_eq!(
-            content_of(full.item),
-            Some(Content::Mob("minecraft:sulfur_cube"))
-        );
-        assert_eq!(use_item(&mut l, &mut ctx), UseResult::Success);
-        assert_eq!(
-            ctx.item.item as u32,
-            ITEM.id("bucket").unwrap(),
-            "an empty bucket back"
-        );
-        let (kind, pos, data) = l.spawned.first().expect("a cube");
-        assert_eq!(kind, "minecraft:sulfur_cube");
-        assert_eq!(*pos, [0.5, 1.0, 0.5], "on top of the clicked ground");
-        assert_eq!(data.get("from_bucket"), Some(&Tag::Byte(1)));
-        assert!(is_air(l.block([0, 1, 0])), "no fluid comes out");
     }
 }

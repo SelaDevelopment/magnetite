@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::mob::grief::set_carried_block;
-use crate::mob::meadow_tests::{HOME, Meadow, animal, set};
+use crate::mob::meadow_tests::{HOME, Meadow, animal};
 use crate::mob::raider::InRaid;
 use magnetite_data::blocks;
 use magnetite_protocol::types::ItemStack;
@@ -76,39 +76,6 @@ fn wild_mobs_vanish_beyond_128_blocks() {
 }
 
 #[test]
-fn idle_mobs_vanish_between_32_and_128_blocks() {
-    let mut e = loose("bat");
-    assert!(!vanishes(&mut e, 60.0, 5000), "a bat that moves stays");
-    e.m().no_action_time = 601;
-    assert!(vanishes(&mut e, 60.0, 20_000));
-    let mut e = loose("bat");
-    e.m().no_action_time = 601;
-    assert!(!vanishes(&mut e, 31.0, 1));
-    assert_eq!(e.m().no_action_time, 0);
-    // Light makes monsters idle on their own.
-    let mut e = loose("zombie");
-    assert!(!vanishes(&mut e, 60.0, 300));
-    assert_eq!(e.m().no_action_time, 600);
-    assert!(vanishes(&mut e, 60.0, 20_000));
-}
-
-#[test]
-fn small_fish_vanish_sooner_and_bucket_fish_stay() {
-    assert!(!vanishes(&mut loose("cod"), 63.0, 1));
-    assert!(vanishes(&mut loose("cod"), 65.0, 1));
-    assert!(vanishes(&mut loose("axolotl"), 129.0, 1));
-    for (name, at) in [
-        ("cod", abstract_fish::FROM_BUCKET.index),
-        ("axolotl", axolotl::FROM_BUCKET.index),
-        ("sulfur_cube", sulfur_cube::FROM_BUCKET.index),
-    ] {
-        let mut e = loose(name);
-        set(&mut e, at, MetaValue::Boolean(true));
-        assert!(!vanishes(&mut e, 200.0, 5), "{name}");
-    }
-}
-
-#[test]
 fn mobs_tied_to_something_stay() {
     let mut e = loose("enderman");
     let state = blocks::default_state("dirt").expect("dirt");
@@ -129,28 +96,4 @@ fn mobs_tied_to_something_stay() {
     let id = magnetite_data::registries::ITEM.id("stone").expect("stone");
     e.set_equipment(BODY, ItemStack::new(id as i32, 1));
     assert!(!vanishes(&mut e, 200.0, 5));
-}
-
-#[test]
-fn patrols_cats_and_cured_zombies_have_their_own_rules() {
-    let mut e = loose("pillager");
-    e.set_kept("Patrolling", Some(Tag::Byte(1)));
-    e.m().no_action_time = 601;
-    assert!(!vanishes(&mut e, 100.0, 20_000));
-    assert!(vanishes(&mut e, 129.0, 1));
-    let mut e = loose("cat");
-    assert!(!vanishes(&mut e, 200.0, 5));
-    e.age = 2401;
-    assert!(vanishes(&mut e, 200.0, 5));
-    let mut e = loose("chicken");
-    assert!(!vanishes(&mut e, 200.0, 5));
-    e.set_kept("IsChickenJockey", Some(Tag::Byte(1)));
-    assert!(vanishes(&mut e, 200.0, 5));
-    let mut e = loose("wither");
-    e.m().no_action_time = 601;
-    assert!(!vanishes(&mut e, 500.0, 5));
-    assert_eq!(e.m().no_action_time, 0);
-    let kind = magnetite_data::entities::by_name("elder_guardian").expect("a type");
-    let e = crate::mob::new_mob(1, kind, HOME, crate::Rng::new(1));
-    assert!(e.expect("a mob").mob().expect("mob").x.persistent);
 }

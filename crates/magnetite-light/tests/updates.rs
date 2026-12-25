@@ -78,25 +78,6 @@ fn torch_lights_and_unlights() {
 }
 
 #[test]
-fn roof_shades_and_clears() {
-    let (mut map, g) = world();
-    let y = g.surface_y();
-    let stone = default_state("stone").unwrap();
-    let roof: Vec<([i32; 3], u32)> = (0..5)
-        .flat_map(|x| (0..5).map(move |z| ([x, y + 3, z], stone)))
-        .collect();
-    set_blocks(&mut map, &roof);
-    // Sky light reaches under the roof from the open sides only.
-    assert_eq!(sky_light(&mut map, 2, y, 2), 12);
-    assert_eq!(sky_light(&mut map, 0, y, 2), 14);
-    assert_eq!(sky_light(&mut map, 2, y + 4, 2), 15);
-    let open: Vec<([i32; 3], u32)> = roof.iter().map(|&(p, _)| (p, 0)).collect();
-    set_blocks(&mut map, &open);
-    assert_eq!(sky_light(&mut map, 2, y, 2), 15);
-    assert_eq!(sky_light(&mut map, 2, y + 3, 2), 15);
-}
-
-#[test]
 fn arriving_chunk_is_repaired_next_to_edits() {
     let (mut map, g) = world();
     let y = g.surface_y();

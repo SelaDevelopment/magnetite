@@ -34,7 +34,7 @@ CI and the release workflow read the version from it to download the right serve
    | `java/gradle.properties` | `paperApiVersion`, once Paper publishes an API for the new version |
 
 4. Check the protocol. Packet ids come from the extracted `packets.json`, so a renumbering needs no code. Run `cargo xtask roundtrip`, which lets the vanilla codecs decode and re-encode every Rust packet sample. Every failure is a packet whose layout changed. Then run `cargo test -p magnetite-protocol`.
-5. Check behaviour. Run the [same commands as CI](testing.md) with `MAGNETITE_REQUIRE_FIXTURES=1`, including the oracle suites for world generation, light, loot and random sequences. `cargo xtask decompile` writes the vanilla source to `reference/` for reading only. Port changes in your own words as [legal rules](legal.md) require.
+5. Check behaviour. Run the [same commands as CI](testing.md) with `MAGNETITE_REQUIRE_FIXTURES=1`, including the oracle suites for world generation, light and loot. `cargo xtask decompile` writes the vanilla source to `reference/` for reading only. Port changes in your own words as [legal rules](legal.md) require.
 6. Check storage. Worlds saved by the previous release must still load. Vanilla upgrades old chunks with DataFixerUpper, so compare a world saved by the old release after vanilla and Magnetite both opened it.
 7. Update the version, protocol and data version in the docs: `README.md`, `CONTRIBUTING.md`, `site/index.html`, and every page under `docs/src` that a search for the old numbers finds.
 8. Push the new version branch. CI runs, and once it passes the release workflow publishes its first build. Then make it the repository's default branch, so the docs site and new pull requests follow it.

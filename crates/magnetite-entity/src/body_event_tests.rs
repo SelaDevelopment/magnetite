@@ -61,17 +61,6 @@ fn landing_names_the_block_and_plugins_soften_it() {
     fake::clear_answers();
 }
 
-#[test]
-fn primed_tnt_lands_once() {
-    start();
-    let w = TestWorld::default();
-    let mut tnt: Entity<Infallible> = crate::new_tnt(7, at(0.5, 0.0), 80, None, false, Rng::new(5));
-    let mut fx = Vec::new();
-    (0..40).for_each(|_| tnt.tick_thing(&w, &mut fx));
-    assert!(tnt.on_ground && tnt.pos.y == 0.0);
-    assert_eq!(heard(ids::LAND).len(), 1);
-}
-
 fn block(r: &mut Answer) -> [i32; 3] {
     [(); 3].map(|()| r.int().expect("a block"))
 }

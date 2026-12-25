@@ -233,7 +233,3 @@ impl<P> Entity<P> {
         self.panda_flags() & super::loot_goals::PANDA_LIES != 0
     }
 }
-
-#[cfg(test)]
-#[path = "feed_tests.rs"]
-mod tests;

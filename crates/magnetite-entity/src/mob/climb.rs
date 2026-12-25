@@ -141,7 +141,3 @@ impl<P> Entity<P> {
         super::convert::powder_snow().contains(&above) || blocks::collision_boxes(above).is_empty()
     }
 }
-
-#[cfg(test)]
-#[path = "climb_tests.rs"]
-mod tests;

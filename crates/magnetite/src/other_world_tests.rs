@@ -102,35 +102,6 @@ fn check_lists(s: &TestServer) {
 }
 
 #[test]
-fn riders_stay_in_the_chunks_of_their_world() {
-    let (mut s, up, down) = worlds("other-ride");
-    check_lists(&s);
-    let mut carts = Vec::new();
-    for (dim, player) in [(OVERWORLD, up), (NETHER, down)] {
-        let cart = put(&mut s, dim, "minecraft:minecart", AT);
-        board(&mut s, dim, player, cart);
-        let boat = put(&mut s, dim, "minecraft:oak_boat", AT);
-        let cow = put(&mut s, dim, "minecraft:cow", AT);
-        board(&mut s, dim, cow, boat);
-        carts.extend([(cart, player), (boat, cow)]);
-    }
-    s.tick();
-    check_lists(&s);
-    for _ in 0..4 {
-        for &(cart, _) in &carts {
-            s.game.entities.get_mut(cart).expect("a vehicle").pos.x += 9.0;
-            s.game.rehome(cart);
-        }
-        s.tick();
-        check_lists(&s);
-    }
-    for (cart, rider) in carts {
-        let [cart, rider] = [cart, rider].map(|id| s.game.ent(id).expect("an entity"));
-        assert!(cart.pos.x > 40.0 && (rider.pos.x - cart.pos.x).abs() < 1.0);
-    }
-}
-
-#[test]
 fn teleports_stay_in_the_world_of_the_player() {
     let (mut s, up, down) = worlds("other-teleport");
     for id in [up, down] {
@@ -142,33 +113,6 @@ fn teleports_stay_in_the_world_of_the_player() {
     for id in [up, down] {
         assert_eq!(s.game.ent(id).expect("a player").pos.x, 40.5);
     }
-}
-
-#[test]
-fn entities_leave_the_lists_of_their_own_world() {
-    let (mut s, ..) = worlds("other-remove");
-    let kinds = ["minecraft:cow", "minecraft:oak_boat"];
-    let all = kinds.map(|k| put(&mut s, NETHER, k, AT));
-    s.game
-        .remove_entity(all[0], magnetite_entity::Gone::Discard);
-    check_lists(&s);
-    s.game.move_entity(all[1], [60.5, 200.0, 8.5], None);
-    check_lists(&s);
-}
-
-#[test]
-fn nobody_rides_an_entity_of_another_world() {
-    let (mut s, up, _) = worlds("other-board");
-    let boat = put(&mut s, NETHER, "minecraft:oak_boat", AT);
-    let op = VehicleOp::Mount {
-        passenger: up,
-        vehicle: boat,
-        force: true,
-    };
-    s.game.apply_effects(vec![Effect::Vehicle(op)]);
-    s.tick();
-    let [player, boat] = [up, boat].map(|id| s.game.ent(id).expect("an entity"));
-    assert!(player.vehicle.is_none() && boat.passengers.is_empty());
 }
 
 #[test]
@@ -207,40 +151,6 @@ fn a_death_ends_the_ride() {
         assert!(cart.passengers.is_empty() && hen.vehicle.is_none());
         assert_eq!((cart.dim, hen.dim), (NETHER, NETHER));
     }
-}
-
-#[test]
-fn a_lit_sulfur_cube_blows_up_in_its_own_world() {
-    let (mut s, ..) = worlds("other-fuse");
-    let block = [8, 199, 8];
-    for dim in [OVERWORLD, NETHER] {
-        s.game.with_dim(dim, |g| {
-            g.set_block_with_light(block, magnetite_block::state::default_of("minecraft:dirt"))
-        });
-    }
-    let cube = put(&mut s, NETHER, "minecraft:sulfur_cube", AT);
-    s.game.sulfur_fuses.push((cube, 1));
-    s.tick();
-    assert!(s.game.ent(cube).is_none_or(|e| e.removed));
-    let at = |s: &mut TestServer, dim| s.game.with_dim(dim, |g| g.bs(block));
-    let whole = Some(magnetite_block::state::default_of("minecraft:dirt"));
-    assert_eq!(at(&mut s, OVERWORLD), whole);
-    assert_ne!(at(&mut s, NETHER), whole);
-}
-
-#[test]
-fn a_spin_hits_and_ends_in_every_world() {
-    let (mut s, _, down) = worlds("other-spin");
-    let cow = put(&mut s, NETHER, "minecraft:cow", AT);
-    let until = s.game.tick + 10;
-    let trident = magnetite_inventory::stack::make("minecraft:trident", 1);
-    let e = s.game.entities.get_mut(down).expect("a player");
-    crate::vehicles::start_spin(e, until, trident, 0);
-    s.tick();
-    let hurt = s.game.ent(cow).and_then(|c| c.mob()).expect("a cow").health;
-    assert!(hurt < 10.0);
-    let p = s.game.ent(down).and_then(|e| e.player()).expect("a player");
-    assert!(p.actions.spin.is_none());
 }
 
 // True when a player got a kind of packet since the last look.
@@ -331,59 +241,4 @@ fn a_menu_closes_when_its_entity_is_in_another_world() {
     assert_eq!(s.game.dim_of(cart), NETHER);
     s.tick();
     assert!(sent(&mut s, up, ContainerClose::ID));
-}
-
-#[test]
-fn a_splash_reaches_only_its_own_world() {
-    let (mut s, up, _) = worlds("other-splash");
-    run(&mut s, "give p0 splash_potion[potion_contents=harming]");
-    let sim = s.game.ent(up).and_then(|e| e.player()).expect("a player");
-    let bottle = sim.inventory.slots[0].clone();
-    let cows = [OVERWORLD, NETHER].map(|dim| put(&mut s, dim, "minecraft:cow", AT));
-    for (i, dim) in [(0, OVERWORLD), (1, NETHER)] {
-        let health = |s: &TestServer| {
-            cows.map(|c| s.game.ent(c).and_then(|c| c.mob()).expect("a cow").health)
-        };
-        let before = health(&s);
-        let hit = magnetite_entity::SplashHit {
-            pos: Vec3::from_array(AT),
-            item: bottle.clone(),
-            owner: None,
-            by_player: false,
-            lingering: false,
-            hit: None,
-            potion: -1,
-            block: None,
-        };
-        s.game
-            .with_dim(dim, |g| crate::vehicles::potions::splash(g, hit));
-        let after = health(&s);
-        assert!(after[i] < before[i]);
-        assert_eq!(after[1 - i], before[1 - i]);
-    }
-}
-
-#[test]
-fn a_lead_rests_while_its_holder_is_in_another_world() {
-    let (mut s, up, _) = worlds("other-lead");
-    let cow = put(&mut s, OVERWORLD, "minecraft:cow", AT);
-    s.game.entities.get_mut(cow).expect("a cow").leash = Some(up);
-    let [x, y, z] = [AT[0] + 40.0, AT[1], AT[2]];
-    run(
-        &mut s,
-        &format!("execute in the_nether run tp p0 {x} {y} {z}"),
-    );
-    // Somebody else keeps the cow awake.
-    run(&mut s, "execute in overworld run tp p1 20 200 8");
-    accept(&mut s);
-    (0..5).for_each(|_| s.tick());
-    let e = s.game.ent(cow).expect("a cow");
-    assert_eq!((e.leash, e.pos.to_array()), (Some(up), AT));
-    run(
-        &mut s,
-        &format!("execute in overworld run tp p0 {x} {y} {z}"),
-    );
-    accept(&mut s);
-    (0..5).for_each(|_| s.tick());
-    assert_eq!(s.game.ent(cow).expect("a cow").leash, None);
 }

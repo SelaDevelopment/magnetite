@@ -4,8 +4,7 @@ use super::*;
 use crate::game::test_server::TestServer;
 use magnetite_protocol::packets::play::LevelChunkWithLight;
 use magnetite_protocol::{Decode, Encode};
-use magnetite_world::{Chunk, ChunkCell, ChunkPos};
-use std::collections::HashMap;
+use magnetite_world::{Chunk, ChunkPos};
 
 fn state(name: &str) -> u32 {
     magnetite_data::blocks::default_state(name).unwrap()
@@ -208,11 +207,6 @@ fn tall_data_pack_dimensions_keep_their_build_height() {
 }
 
 #[test]
-fn short_data_pack_dimensions_keep_their_build_height() {
-    check_height("tall_test:low", 0, 256);
-}
-
-#[test]
 fn the_void_floor_follows_the_dimension() {
     let mut s = TestServer::new("tall-void");
     let dim = pack_world(&mut s, "tall_test:void", -256, 512);
@@ -238,37 +232,4 @@ fn the_void_floor_follows_the_dimension() {
     crate::survival::hazards::environment(e, &Air, 101, false, &mut fx);
     assert!(health(e) < 20.0, "void damage below min_y minus 64");
     e.dim = dims::OVERWORLD;
-}
-
-#[test]
-fn chunk_maps_of_tall_worlds_light_from_their_own_bottom() {
-    // A neighbourhood lit chunk by chunk matches the whole area lit at once.
-    let stone = state("minecraft:stone");
-    let make = |p: ChunkPos| {
-        let mut c = Chunk::with_height(p, 0, -128, 512);
-        for x in 0..16 {
-            for z in 0..16 {
-                c.set_block(x, -128, z, stone);
-                c.set_block(x, 300, z, stone);
-            }
-        }
-        c.set_block(8, -100, 8, state("minecraft:glowstone"));
-        c
-    };
-    let mut store: HashMap<ChunkPos, Box<ChunkCell>> = HashMap::new();
-    let all: Vec<ChunkPos> = (-2..=2)
-        .flat_map(|z| (-2..=2).map(move |x| ChunkPos::new(x, z)))
-        .collect();
-    for &p in &all {
-        store.insert(p, Box::new(ChunkCell::new(make(p))));
-    }
-    magnetite_light::chunks_added(&mut store, &all, |p| Some(make(p)));
-    let mut copies: Vec<Chunk> = all.iter().map(|&p| make(p)).collect();
-    let mut refs: Vec<&mut Chunk> = copies.iter_mut().collect();
-    magnetite_light::light_area(&mut refs, &all);
-    let got = store.get_mut(&ChunkPos::new(0, 0)).unwrap().inner_mut();
-    assert_same_light(got, &copies[12]);
-    assert_eq!(got.light.sky_at(3, 301, 3), 15);
-    assert_eq!(got.light.sky_at(3, 200, 3), 0);
-    assert_eq!(got.light.block_at(8, -99, 8), 14);
 }

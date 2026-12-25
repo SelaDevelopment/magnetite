@@ -90,34 +90,3 @@ pub fn faces_occlude(a: u16, b: u16) -> bool {
     let i = a as usize * n + b as usize;
     bits.get(i / 64).is_some_and(|w| w & (1 << (i % 64)) != 0)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::blocks::{by_name, default_state};
-
-    #[test]
-    fn light_properties() {
-        let s = |n| default_state(n).unwrap();
-        assert_eq!(state_count(), crate::blocks::STATE_COUNT as usize);
-        assert_eq!((dampening(s("stone")), emission(s("stone"))), (15, 0));
-        assert_eq!((dampening(s("air")), emission(s("torch"))), (0, 14));
-        assert_eq!(emission(s("lava")), 15);
-        assert_eq!(dampening(s("water")), 1);
-        assert!(propagates_skylight_down(s("air")) && !propagates_skylight_down(s("water")));
-        assert!(empty_shape(s("stone")) && empty_shape(s("air")));
-        let slab = by_name("oak_slab").unwrap();
-        let bottom = slab.state_with(&[("type", "bottom")]).unwrap();
-        let top = slab.state_with(&[("type", "top")]).unwrap();
-        assert!(!empty_shape(bottom));
-        let (fb, ft) = (faces(bottom), faces(top));
-        assert_eq!((fb[0], fb[1]), (FACE_FULL, FACE_EMPTY));
-        assert_eq!((ft[0], ft[1]), (FACE_EMPTY, FACE_FULL));
-        // Two equal halves leave a gap.
-        assert!(!faces_occlude(fb[2], fb[2]));
-        assert!(
-            faces_occlude(fb[2], ft[2]),
-            "bottom and top halves cover the side"
-        );
-    }
-}

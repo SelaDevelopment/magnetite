@@ -99,17 +99,6 @@ impl BlockEntity {
         self.nbt.get("LootTableSeed").and_then(Tag::as_i64)
     }
 
-    /// Entity type a spawner spawns.
-    pub fn spawner_entity(&self) -> Option<&str> {
-        match self.nbt.get("SpawnData") {
-            Some(Tag::Compound(d)) => match d.get("entity") {
-                Some(Tag::Compound(e)) => e.get("id").and_then(Tag::as_str),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
     /// Sets the loot table and seed.
     pub fn set_loot(&mut self, table: &str, seed: i64) {
         self.nbt

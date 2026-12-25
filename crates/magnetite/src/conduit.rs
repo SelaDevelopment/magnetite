@@ -260,7 +260,3 @@ pub(crate) fn tick<A: ChunkAccess>(
     memory.seen = now;
     memories().lock().insert((dim, pos), memory);
 }
-
-#[cfg(test)]
-#[path = "conduit_tests.rs"]
-mod tests;

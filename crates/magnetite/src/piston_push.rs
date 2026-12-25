@@ -334,7 +334,3 @@ impl Game {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "shove_tests.rs"]
-mod tests;

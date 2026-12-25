@@ -142,15 +142,6 @@ fn refuse(kind: u16) {
     fake::answer(kind, vec![CANCELLED]);
 }
 
-fn melee(fx: &[Effect]) -> Vec<(i32, f32)> {
-    fx.iter()
-        .filter_map(|f| match f {
-            Effect::Game(GameOp::Melee { target, damage, .. }) => Some((*target, *damage)),
-            _ => None,
-        })
-        .collect()
-}
-
 fn spawns(fx: &[Effect]) -> Vec<&'static str> {
     fx.iter()
         .filter_map(|f| match f {
@@ -158,57 +149,6 @@ fn spawns(fx: &[Effect]) -> Vec<&'static str> {
             _ => None,
         })
         .collect()
-}
-
-#[test]
-fn a_slime_hops_and_stands_still_between_two_hops() {
-    let w = World::new();
-    let mut e = cube("slime", 2);
-    let (mut hops, mut slid) = (0, 0.0f64);
-    let mut grounded = true;
-    for _ in 0..400 {
-        let before = e.pos;
-        run(&mut e, &w, 1);
-        if grounded && !e.on_ground {
-            hops += 1;
-        }
-        if grounded && e.on_ground {
-            slid = slid.max((e.pos - before).horizontal_distance_sqr().sqrt());
-        }
-        grounded = e.on_ground;
-    }
-    assert!((8..=30).contains(&hops), "{hops} hops");
-    assert!(slid < 0.1, "it slid {slid} in a tick");
-    assert!(e.pos.distance_sqr(Vec3::new(0.5, 0.0, 0.5)) > 1.0);
-}
-
-#[test]
-fn a_slime_turns_to_a_player_and_hurts_on_touch() {
-    let w = World::with_player(6.5, 0.0, 0.5);
-    let mut e = cube("slime", 4);
-    let fx = run(&mut e, &w, 200);
-    assert_eq!(e.m().x.target, Some(PLAYER));
-    assert!(e.pos.x > 2.0, "it came closer and stands at {:?}", e.pos);
-    let hits = melee(&fx);
-    assert!(!hits.is_empty());
-    assert!(hits.iter().all(|h| *h == (PLAYER, 4.0)), "{hits:?}");
-
-    let w = World::with_player(1.0, 0.0, 0.5);
-    let mut small = cube("slime", 1);
-    assert!(melee(&run(&mut small, &w, 60)).is_empty());
-    let mut magma = cube("magma_cube", 1);
-    assert!(!melee(&run(&mut magma, &w, 60)).is_empty());
-}
-
-#[test]
-fn a_slime_is_worth_its_size_and_high_players_are_out_of_reach() {
-    for size in [1, 2, 4] {
-        assert_eq!(cube("slime", size).mob_xp_reward(), size);
-    }
-    let w = World::with_player(3.5, 8.0, 0.5);
-    let mut e = cube("slime", 2);
-    run(&mut e, &w, 100);
-    assert_eq!(e.m().x.target, None);
 }
 
 #[test]

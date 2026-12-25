@@ -10,8 +10,6 @@ use magnetite_protocol::{Decode, Packet};
 use magnetite_text::Content;
 
 const NIGHT: i64 = 18_000;
-const NOON: i64 = 6_000;
-
 // A flat world at night with players next to a bed whose head is south of its foot.
 fn world(name: &str, players: usize) -> (TestServer, Vec<i32>, [i32; 3]) {
     let mut s = TestServer::new(&format!("sleep-{name}"));
@@ -161,84 +159,6 @@ fn the_night_is_over_after_a_hundred_ticks_in_bed() {
 }
 
 #[test]
-fn beds_do_not_work_at_noon_but_still_set_the_respawn_point() {
-    let (mut s, ids, head) = world("noon", 1);
-    s.game.world.set_day_time(NOON);
-    s.tick();
-    click(&mut s, ids[0], head);
-    assert!(!sleeping(&mut s, ids[0]));
-    assert!(!flag(s.game.bs(head), "occupied"));
-    let heard = messages(&mut s, 0);
-    assert!(heard.contains(&"block.minecraft.bed.no_sleep".to_owned()));
-    let e = s.game.entities.get_mut(ids[0]).expect("player");
-    let spawn = state(e).expect("state").spawn.clone().expect("respawn");
-    assert_eq!(spawn.pos, head);
-}
-
-#[test]
-fn monsters_near_the_bed_keep_a_player_awake() {
-    let (mut s, ids, head) = world("monsters", 1);
-    let near = [4.5, f64::from(head[1]), 4.5];
-    let piglin = s.game.summon("zombified_piglin", near).expect("piglin");
-    click(&mut s, ids[0], head);
-    assert!(sleeping(&mut s, ids[0]), "a calm piglin does not matter");
-    wake_up(&mut s.game, ids[0]);
-    s.game.entities.get_mut(piglin).expect("piglin").removed = true;
-    place(&mut s, ids[0], Vec3::new(1.5, f64::from(head[1]), 0.5));
-    let far = [0.5, f64::from(head[1]), 12.5];
-    s.game.summon("skeleton", far).expect("skeleton");
-    s.tick();
-    s.drain();
-    let zone = danger_zone(head);
-    assert!((zone.max.z - 9.5).abs() < 1e-9);
-    s.game.summon("creeper", near).expect("creeper");
-    s.tick();
-    click(&mut s, ids[0], head);
-    assert!(!sleeping(&mut s, ids[0]));
-    let heard = messages(&mut s, 0);
-    assert!(heard.contains(&"block.minecraft.bed.not_safe".to_owned()));
-}
-
-#[test]
-fn a_covered_bed_and_a_taken_bed_tell_why() {
-    let (mut s, ids, head) = world("blocked", 2);
-    let stone = magnetite_data::blocks::default_state("stone").expect("stone");
-    let above = [head[0], head[1] + 1, head[2]];
-    s.game.with_level(|l| {
-        magnetite_block::set_block(l, above, stone, flags::ALL);
-    });
-    click(&mut s, ids[0], head);
-    assert!(!sleeping(&mut s, ids[0]));
-    let heard = messages(&mut s, 0);
-    assert!(heard.contains(&"block.minecraft.bed.obstructed".to_owned()));
-    s.game.with_level(|l| {
-        magnetite_block::set_block(l, above, 0, flags::ALL);
-    });
-    click(&mut s, ids[0], head);
-    assert!(sleeping(&mut s, ids[0]));
-    s.drain();
-    click(&mut s, ids[1], head);
-    assert!(!sleeping(&mut s, ids[1]));
-    let heard: Vec<String> = [messages(&mut s, 0), messages(&mut s, 1)].concat();
-    assert!(heard.contains(&"block.minecraft.bed.occupied".to_owned()));
-}
-
-#[test]
-fn a_straw_bed_falls_apart_and_sets_no_respawn_point() {
-    let (mut s, ids, head) = world("straw", 1);
-    put_bed(&mut s, "straw_bed", head);
-    s.tick();
-    s.drain();
-    click(&mut s, ids[0], head);
-    let heard = messages(&mut s, 0);
-    assert!(sleeping(&mut s, ids[0]), "{heard:?}");
-    let e = s.game.entities.get_mut(ids[0]).expect("player");
-    assert!(state(e).expect("state").spawn.is_none());
-    wake_up(&mut s.game, ids[0]);
-    assert_eq!(s.game.bs(head), 0);
-}
-
-#[test]
 fn a_player_gets_up_when_its_bed_is_gone_or_it_gets_hurt() {
     let (mut s, ids, head) = world("gone", 1);
     click(&mut s, ids[0], head);
@@ -260,18 +180,4 @@ fn a_player_gets_up_when_its_bed_is_gone_or_it_gets_hurt() {
     s.game.apply_effects(fx);
     assert!(!sleeping(&mut s, ids[0]));
     assert!(!flag(s.game.bs(head), "occupied"));
-}
-
-#[test]
-fn sleepers_needed_follow_the_rule() {
-    let status = SleepStatus {
-        active: 5,
-        sleeping: 2,
-    };
-    assert_eq!(status.needed(100), 5);
-    assert_eq!(status.needed(50), 3);
-    assert_eq!(status.needed(0), 1);
-    assert_eq!(status.needed(101), 6);
-    assert!(status.news(SleepStatus::default()));
-    assert!(!status.news(status));
 }

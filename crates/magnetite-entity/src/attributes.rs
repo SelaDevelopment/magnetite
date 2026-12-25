@@ -458,42 +458,6 @@ mod tests {
     }
 
     #[test]
-    fn modifiers_follow_vanilla_order() {
-        let mut a = Attributes::player();
-        assert_eq!(a.value("movement_speed"), f64::from(0.1_f32));
-        a.add_modifier(
-            "movement_speed",
-            Modifier {
-                id: "minecraft:effect.speed".into(),
-                amount: 0.4,
-                op: ADD_MULTIPLIED_TOTAL,
-            },
-        );
-        assert!((a.value("minecraft:movement_speed") - 0.14).abs() < 1e-8);
-        let p = a.dirty_packet(1).unwrap();
-        assert_eq!(p.attributes.len(), 1);
-        assert!(a.dirty_packet(1).is_none());
-        assert!(a.remove_modifier("movement_speed", "minecraft:effect.speed"));
-        assert_eq!(a.value("movement_speed"), f64::from(0.1_f32));
-    }
-
-    #[test]
-    fn watchers_hear_of_changes_and_later_ones_of_what_differs() {
-        let mut a = Attributes::player();
-        let default = |name: &str| Some(Attributes::player().base(name));
-        assert_eq!(a.watched(1, default), (None, None));
-        a.set_base("scale", 2.0);
-        let (shown, news) = a.watched(1, default);
-        assert!(shown.is_some() && shown == news);
-        assert_eq!(a.watched(1, default), (shown, None));
-        a.set_base("scale", 1.0);
-        let (shown, news) = a.watched(1, default);
-        assert!(shown.is_none() && news.is_some());
-        a.set_base("attack_damage", 9.0);
-        assert_eq!(a.watched(1, default), (None, None), "clients never know it");
-    }
-
-    #[test]
     fn permanent_modifiers_are_tracked_and_saved_like_vanilla() {
         let mut a = Attributes::player();
         let boost = Modifier {

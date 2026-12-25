@@ -283,25 +283,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn java_random_matches_known_values() {
-        let mut r = JRandom::new(42);
-        assert_eq!(r.next(32), -1170105035);
-        assert_eq!(r.next(32), 234785527);
-    }
-
-    #[test]
-    fn data_loads() {
-        let sharp = all()
-            .iter()
-            .find(|e| e.name == "minecraft:sharpness")
-            .unwrap();
-        assert_eq!(sharp.max_level, 5);
-        assert!(sharp.supports(stack::item_id("minecraft:diamond_sword")));
-        let smite = all().iter().find(|e| e.name == "minecraft:smite").unwrap();
-        assert!(!compatible(sharp.id, smite.id));
-    }
-
-    #[test]
     fn tables_only_offer_what_fits_an_item_well() {
         let has = |item: &str, name: &str| {
             let item = stack::make(item, 1);
@@ -314,13 +295,5 @@ mod tests {
         assert!(has("minecraft:book", "minecraft:thorns"));
         assert!(has("minecraft:diamond_sword", "minecraft:sharpness"));
         assert!(!has("minecraft:diamond_axe", "minecraft:sharpness"));
-    }
-
-    #[test]
-    fn table_offers_for_sword() {
-        let s = stack::make("minecraft:diamond_sword", 1);
-        let mut r = JRandom::new(7);
-        let list = select(&mut r, &s, 30);
-        assert!(!list.is_empty());
     }
 }

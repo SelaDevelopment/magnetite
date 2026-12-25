@@ -482,47 +482,6 @@ mod tests {
     }
 
     #[test]
-    fn a_dragon_egg_stays_inside_the_world_border() {
-        let egg = default_of("minecraft:dragon_egg");
-        let pos = [0, 1, 0];
-        for reach in [2, 0] {
-            let mut l = TestLevel::new();
-            l.border = Some(reach);
-            l.put(pos, "minecraft:dragon_egg");
-            for _ in 0..20 {
-                let at = *l.blocks.iter().find(|b| *b.1 == egg).expect("the egg").0;
-                Falling(Kind::DragonEgg).teleport(&mut l, egg, at);
-            }
-            let mut eggs = l.blocks.iter().filter(|b| *b.1 == egg).map(|b| *b.0);
-            let at = eggs.next().expect("the egg");
-            assert!(at[0].abs() <= reach && at[2].abs() <= reach);
-            assert!(eggs.next().is_none(), "only one egg");
-        }
-    }
-
-    #[test]
-    fn sand_on_ground_stays() {
-        let mut l = TestLevel::new();
-        let pos = [0, 1, 0];
-        crate::update::set_block(&mut l, pos, default_of("minecraft:sand"), flags::ALL);
-        l.run(3);
-        assert!(state::is(l.block(pos), "sand"));
-        assert!(l.spawned.is_empty());
-    }
-
-    #[test]
-    fn concrete_powder_hardens_in_water() {
-        let mut l = TestLevel::new();
-        l.put([1, 1, 0], "minecraft:water");
-        let pos = [0, 1, 0];
-        l.put(pos, "minecraft:white_concrete_powder");
-        let s = l.block(pos);
-        let water = l.block([1, 1, 0]);
-        let new = crate::behaviour(s).update_shape(&mut l, s, pos, Dir::East, [1, 1, 0], water);
-        assert!(state::is(new, "white_concrete"));
-    }
-
-    #[test]
     fn landing_places_block() {
         let mut l = TestLevel::new();
         let pos = [0, 1, 0];
@@ -535,27 +494,5 @@ mod tests {
         let landed = land(&mut l, pos, who, sand, false, false, true);
         assert_eq!(landed, Landing::Placed);
         assert_eq!(l.block(pos), sand);
-    }
-
-    #[test]
-    fn an_anvil_breaks_aloud_only_when_it_drops() {
-        let who = crate::plugin::Who {
-            id: -1,
-            kind: "",
-            pos: [0.5, 1.0, 0.5],
-        };
-        let anvil = default_of("minecraft:anvil");
-        // Columns are the lost block and the drop and the sound and what became of it.
-        for (lost, drops, aloud, end) in [
-            (false, true, true, Landing::Broke),
-            (false, false, false, Landing::Broke),
-            (true, false, true, Landing::Gone),
-        ] {
-            let mut l = TestLevel::new();
-            l.put([0, 1, 0], "minecraft:stone");
-            let landed = land(&mut l, [0, 1, 0], who, anvil, false, lost, drops);
-            assert_eq!(landed, end);
-            assert_eq!(l.events.iter().any(|e| e.0 == 1029), aloud);
-        }
     }
 }

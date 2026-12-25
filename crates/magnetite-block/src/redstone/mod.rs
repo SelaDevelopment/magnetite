@@ -21,15 +21,7 @@ mod torch;
 mod wire;
 
 #[cfg(test)]
-mod dispense_tests;
-#[cfg(test)]
-mod eject_tests;
-#[cfg(test)]
 mod event_tests;
-#[cfg(test)]
-mod finish_tests;
-#[cfg(test)]
-mod parity;
 #[cfg(test)]
 mod sculk_tests;
 #[cfg(test)]

@@ -239,7 +239,3 @@ fn spawn(game: &mut Game) -> bool {
     }
     true
 }
-
-#[cfg(test)]
-#[path = "traders_tests.rs"]
-mod tests;

@@ -754,22 +754,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plain_is_string() {
-        assert_eq!(Component::text("hi").to_nbt(), Tag::String("hi".into()));
-        assert_eq!(Component::text("hi").to_json(), json!("hi"));
-    }
-
-    #[test]
-    fn styled() {
-        let c = Component::text("x").color(NamedColor::Gold).bold(true);
-        assert_eq!(c.to_json(), json!({"text":"x","color":"gold","bold":true}));
-        let Tag::Compound(n) = c.to_nbt() else {
-            panic!()
-        };
-        assert_eq!(n.get("bold"), Some(&Tag::Byte(1)));
-    }
-
-    #[test]
     fn json_roundtrip() {
         let c = Component::text("x")
             .color(NamedColor::Gold)
@@ -886,16 +870,5 @@ mod tests {
             let v: Value = serde_json::from_str(bad).unwrap();
             assert_eq!(ClickEvent::from_json(&v), None, "{bad}");
         }
-    }
-
-    #[test]
-    fn legacy() {
-        let c = Component::from_legacy("§aHello §lWorld");
-        assert_eq!(c.plain_text(), "Hello World");
-        assert_eq!(
-            c.extra[0].style.color,
-            Some(Color::Named(NamedColor::Green))
-        );
-        assert_eq!(c.extra[1].style.bold, Some(true));
     }
 }

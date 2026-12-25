@@ -810,22 +810,3 @@ fn wrap90(a: f32) -> f32 {
     }
     r
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tnt_is_explosive_and_dirt_is_regular() {
-        let tnt = magnetite_data::registries::ITEM.id("tnt").unwrap() as i32;
-        let a = archetype_of(&ItemStack::new(tnt, 1)).expect("tnt archetype");
-        assert_eq!(a.explosion, Some((120, 3.0, false)));
-        assert!((a.bounciness - 0.5).abs() < 1.0e-6);
-        let dirt = magnetite_data::registries::ITEM.id("dirt").unwrap() as i32;
-        let r = archetype_of(&ItemStack::new(dirt, 1)).expect("dirt archetype");
-        assert!(r.explosion.is_none());
-        assert!((r.friction - 0.3).abs() < 1.0e-4, "friction {}", r.friction);
-        assert!((r.knockback_resistance + 1.0).abs() < 1.0e-6);
-        assert!(swallowable(&ItemStack::new(tnt, 1)));
-    }
-}

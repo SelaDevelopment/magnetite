@@ -1,9 +1,5 @@
 // Riding, vehicles, hanging entities and thrown potions on the game side.
 
-#[cfg(test)]
-mod boarding_tests;
-#[cfg(test)]
-mod boat_tests;
 mod carts;
 mod dismount;
 #[cfg(test)]

@@ -275,14 +275,6 @@ impl Source {
         }
     }
 
-    // Encoded packet.
-    #[cfg(test)]
-    fn encoded(&self, op: i32, mode: Option<Mode>) -> Bytes {
-        let mut b = Burst::new();
-        self.encode_into(op, mode, &mut b);
-        b.to_packets().remove(0)
-    }
-
     // Adds the packet to a burst.
     fn encode_into(&self, op: i32, mode: Option<Mode>, out: &mut Burst) {
         let make = || Arc::new(packet(op, self.uuid, &self.icon, mode).to_bytes());
@@ -298,13 +290,6 @@ impl Source {
             }
         };
         out.push_shared(self.shared[slot].get_or_init(make));
-    }
-
-    #[cfg(test)]
-    fn untrack(&self) -> Bytes {
-        self.shared[4]
-            .get_or_init(|| Arc::new(untrack(self.uuid).to_bytes()))
-            .clone()
     }
 
     fn untrack_into(&self, out: &mut Burst) {

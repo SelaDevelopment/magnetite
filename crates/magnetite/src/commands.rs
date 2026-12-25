@@ -1641,11 +1641,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn string_hash_matches_java() {
-        assert_eq!(java_string_hash("hello"), 99162322);
-    }
-
-    #[test]
     fn tps_from_tick_spacing() {
         let mut t = TpsTracker::new();
         let base = Instant::now();

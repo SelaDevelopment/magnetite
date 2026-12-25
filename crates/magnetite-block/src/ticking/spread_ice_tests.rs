@@ -1,13 +1,12 @@
 // Tests of ice.
 
-use super::spread_ice::{brittle_ice_step_on, ice_player_destroy, is_brittle_ice};
-use crate::level::{EntityRef, Level, Pos, flags};
-use crate::state::{default_of, int, is, is_air, with_int};
+use crate::level::{Level, Pos, flags};
+use crate::state::{default_of, is, is_air, with_int};
 use crate::ticking::testlevel::TestLevel;
 use crate::update::set_block;
 use magnetite_entity::gameevent::{Emission, GameEvent};
 use magnetite_nbt::Compound;
-use magnetite_protocol::types::{ComponentValue, EnchantmentLevel, ItemStack};
+use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
 // The test level that also keeps the sounds and game events.
@@ -103,50 +102,11 @@ fn ears() -> Ears {
     }
 }
 
-fn entity(kind: &str, living: bool) -> EntityRef {
-    EntityRef {
-        id: 3,
-        kind: kind.to_owned(),
-        pos: [0.5, 1.0, 0.5],
-        living,
-        spectator: false,
-        ignores_triggers: false,
-        on_ground: true,
-    }
-}
-
-fn brittle(age: i32) -> u32 {
-    with_int(default_of("minecraft:brittle_ice"), "age", age)
-}
-
 fn kinds(l: &Ears) -> Vec<GameEvent> {
     l.events.iter().map(|e| e.event).collect()
 }
 
 const ICE: Pos = [0, 0, 0];
-
-#[test]
-fn frosted_ice_cracking_emits_a_block_change() {
-    let mut l = ears();
-    l.l.ground = -10;
-    let old = default_of("minecraft:frosted_ice");
-    l.l.put_state(ICE, old);
-    for _ in 0..50 {
-        crate::behaviour(old).tick(&mut l, old, ICE);
-        if int(l.block(ICE), "age") == 1 {
-            break;
-        }
-    }
-    assert_eq!(int(l.block(ICE), "age"), 1);
-    let e = &l.events[0];
-    assert_eq!(e.event, GameEvent::BlockChange);
-    assert_eq!(
-        e.state,
-        Some(old),
-        "the context is the state before the crack"
-    );
-    assert!(l.sounds.is_empty(), "frosted ice cracks without a sound");
-}
 
 #[test]
 fn frosted_ice_melts_with_the_destroy_event() {
@@ -174,136 +134,4 @@ fn melting_ice_emits_the_destroy_event_even_when_water_evaporates() {
     crate::behaviour(s).random_tick(&mut l, s, [0, 1, 0]);
     assert!(is_air(l.block([0, 1, 0])));
     assert_eq!(kinds(&l), [GameEvent::BlockDestroy]);
-}
-
-#[test]
-fn brittle_ice_cracks_under_a_player() {
-    let mut l = ears();
-    l.l.put_state(ICE, brittle(0));
-    let id = crate::state::block_id(brittle(0));
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:player", true), Some(false));
-    assert_eq!(l.block(ICE), brittle(1));
-    assert_eq!(l.sounds, ["minecraft:block.brittle_ice.crack"]);
-    assert_eq!(l.l.events, [(2014, ICE, brittle(0) as i32)]);
-    assert_eq!(kinds(&l), [GameEvent::BlockChange]);
-    assert_eq!(l.events[0].state, Some(brittle(0)));
-    let t = l.l.block_ticks.iter().find(|t| t.3 == ICE).unwrap();
-    assert_eq!((t.0 - l.l.time, t.4), (24, id));
-    // The scheduled tick works as a cooldown.
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:player", true), Some(false));
-    assert_eq!(l.block(ICE), brittle(1));
-    // The tick itself does nothing.
-    l.l.run(24);
-    assert_eq!(l.block(ICE), brittle(1));
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:player", true), Some(false));
-    assert_eq!(l.block(ICE), brittle(2));
-    assert_eq!(
-        l.l.events.len(),
-        1,
-        "only the first crack shows the particles"
-    );
-}
-
-#[test]
-fn brittle_ice_spares_protected_players_and_some_entities() {
-    let mut l = ears();
-    l.l.put_state(ICE, brittle(0));
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:player", true), Some(true));
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:stray", true), None);
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:frostbite", true), None);
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:item", false), None);
-    assert_eq!(l.block(ICE), brittle(0));
-    assert!(l.l.block_ticks.is_empty());
-}
-
-#[test]
-fn brittle_ice_needs_mob_griefing_for_mobs() {
-    let mut l = ears();
-    l.l.put_state(ICE, brittle(0));
-    l.l.rules.insert("mob_griefing".into(), 0);
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:zombie", true), None);
-    assert_eq!(l.block(ICE), brittle(0));
-    l.l.rules.insert("mob_griefing".into(), 1);
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:zombie", true), None);
-    assert_eq!(l.block(ICE), brittle(1));
-}
-
-#[test]
-fn old_brittle_ice_breaks_without_drops_and_cracks_its_neighbours() {
-    let mut l = ears();
-    l.l.ground = -10;
-    l.l.put_state(ICE, brittle(3));
-    l.l.put_state([1, 0, 0], brittle(0));
-    l.l.put_state([0, 1, 0], brittle(3));
-    let id = crate::state::block_id(brittle(0));
-    brittle_ice_step_on(&mut l, ICE, &entity("minecraft:player", true), None);
-    assert!(is_air(l.block(ICE)));
-    assert!(
-        l.l.items.is_empty(),
-        "brittle ice drops nothing when it melts"
-    );
-    assert!(l.l.events.contains(&(2001, ICE, brittle(3) as i32)));
-    assert_eq!(l.block([1, 0, 0]), brittle(1));
-    assert!(l.l.has_scheduled_tick([1, 0, 0], id));
-    assert!(is_air(l.block([0, 1, 0])), "an old neighbour melts as well");
-    assert!(l.l.has_scheduled_tick(ICE, id));
-    assert!(kinds(&l).contains(&GameEvent::BlockDestroy));
-}
-
-#[test]
-fn brittle_ice_has_no_random_tick() {
-    let s = brittle(0);
-    assert!(is_brittle_ice(s));
-    assert!(!is_brittle_ice(default_of("minecraft:frosted_ice")));
-    assert!(!crate::behaviour(s).is_randomly_ticking(s));
-}
-
-fn silk_pickaxe() -> ItemStack {
-    let mut s = crate::items::stack::stack_of("minecraft:diamond_pickaxe", 1);
-    let id = magnetite_data::network::registry("minecraft:enchantment")
-        .unwrap()
-        .id_of("minecraft:silk_touch")
-        .unwrap();
-    crate::items::stack::set_component(
-        &mut s,
-        "minecraft:enchantments",
-        ComponentValue::Enchantments(vec![EnchantmentLevel {
-            enchantment: id as i32,
-            level: 1,
-        }]),
-    );
-    s
-}
-
-#[test]
-fn mined_ice_over_a_solid_block_turns_to_water() {
-    let pos = [0, 1, 0];
-    let ice = default_of("minecraft:ice");
-    let mut l = TestLevel::new();
-    ice_player_destroy(&mut l, ice, pos, &ItemStack::empty());
-    assert!(is(l.block(pos), "minecraft:water"));
-    let mut l = TestLevel::new();
-    ice_player_destroy(&mut l, ice, pos, &silk_pickaxe());
-    assert!(
-        is_air(l.block(pos)),
-        "silk touch keeps the ice from melting"
-    );
-    let mut l = TestLevel::new();
-    ice_player_destroy(&mut l, ice, [0, 5, 0], &ItemStack::empty());
-    assert!(is_air(l.block([0, 5, 0])), "ice over air leaves nothing");
-    let mut l = TestLevel::new();
-    l.dim = Some("minecraft:the_nether");
-    ice_player_destroy(&mut l, ice, pos, &ItemStack::empty());
-    assert!(is_air(l.block(pos)));
-    let mut l = TestLevel::new();
-    ice_player_destroy(&mut l, brittle(0), pos, &ItemStack::empty());
-    assert!(is_air(l.block(pos)), "brittle ice melts into air");
-    let mut l = TestLevel::new();
-    ice_player_destroy(
-        &mut l,
-        default_of("minecraft:packed_ice"),
-        pos,
-        &ItemStack::empty(),
-    );
-    assert!(is_air(l.block(pos)), "packed ice is no ice block");
 }

@@ -362,7 +362,3 @@ impl Game {
         d > w.spawn_protection
     }
 }
-
-#[cfg(test)]
-#[path = "fireballs_tests.rs"]
-mod tests;

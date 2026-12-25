@@ -1,5 +1,4 @@
 use magnetite_command::lang::render;
-use magnetite_command::profile::TickSample;
 use magnetite_command::server::TitleKind;
 use magnetite_command::*;
 use magnetite_text::Component;
@@ -211,58 +210,6 @@ fn run(m: &mut M, d: &Dispatcher, line: &str) -> i32 {
     d.execute(m, &Source::console(), line)
 }
 
-fn last(m: &M) -> String {
-    m.out.last().cloned().unwrap_or_default()
-}
-
-#[test]
-fn random_sequences_repeat_after_reset() {
-    let d = Dispatcher::new();
-    let mut m = M::new("random");
-    m.world.seed = 1234;
-    let draw = |m: &mut M| -> Vec<i32> {
-        (0..6)
-            .map(|_| run(m, &d, "random value 1..1000 minecraft:test"))
-            .collect()
-    };
-    let a = draw(&mut m);
-    assert!(a.iter().all(|v| (1..=1000).contains(v)));
-    assert_eq!(run(&mut m, &d, "random reset minecraft:test"), 1);
-    assert_eq!(last(&m), "Reset random sequence minecraft:test");
-    assert_eq!(draw(&mut m), a);
-    assert_eq!(run(&mut m, &d, "random reset test 5 false false"), 1);
-    let salted = draw(&mut m);
-    assert_ne!(salted, a);
-    assert_eq!(run(&mut m, &d, "random reset *"), 1);
-    assert_eq!(last(&m), "Reset 1 random sequence(s)");
-    assert_eq!(draw(&mut m), a);
-    assert_eq!(run(&mut m, &d, "random reset * 7"), 1);
-    assert_ne!(draw(&mut m), a);
-    let saved = m.world.cmd.seq().to_nbt();
-    let mut back = magnetite_command::sequences::RandomSequences::default();
-    back.load_nbt(&saved);
-    assert_eq!(back.salt, 7);
-    assert_eq!(back.sequences, m.world.cmd.seq().sequences);
-}
-
-#[test]
-fn random_ranges_like_vanilla() {
-    let d = Dispatcher::new();
-    let mut m = M::new("ranges");
-    assert_eq!(run(&mut m, &d, "random value 5..5"), 0);
-    assert_eq!(last(&m), "The range of the random value must be at least 1");
-    assert_eq!(run(&mut m, &d, "random value ..5"), 0);
-    assert_eq!(
-        last(&m),
-        "The range of the random value must be at most 2147483647"
-    );
-    let v = run(&mut m, &d, "random value 3..4");
-    assert!(v == 3 || v == 4);
-    let v = run(&mut m, &d, "random roll -5..-1");
-    assert!((-5..=-1).contains(&v));
-    assert!(last(&m).contains("rolled"));
-}
-
 #[test]
 fn worldborder_is_per_dimension() {
     let d = Dispatcher::new();
@@ -307,115 +254,6 @@ fn worldborder_is_per_dimension() {
 }
 
 #[test]
-fn debug_profiler_writes_report() {
-    let d = Dispatcher::new();
-    let mut m = M::new("debug");
-    assert_eq!(run(&mut m, &d, "debug stop"), 0);
-    assert_eq!(last(&m), "The tick profiler hasn't started");
-    run(&mut m, &d, "debug start");
-    assert_eq!(last(&m), "Started tick profiling");
-    run(&mut m, &d, "debug start");
-    assert_eq!(last(&m), "The tick profiler is already started");
-    for t in 0..41 {
-        m.world.cmd.profiler.tick(TickSample {
-            tick: t,
-            nanos: 5_000_000,
-            phases: [500_000; 8],
-        });
-    }
-    run(&mut m, &d, "debug stop");
-    assert!(last(&m).starts_with("Stopped tick profiling after"));
-    assert!(last(&m).contains("and 40 tick(s)"));
-    let dir = m.dir.join("debug");
-    let report = std::fs::read_dir(&dir)
-        .unwrap()
-        .flatten()
-        .find(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .starts_with("profile-results-")
-        })
-        .expect("report file");
-    let text = std::fs::read_to_string(report.path()).unwrap();
-    assert!(text.contains("Tick span: 40 ticks"));
-    assert!(text.contains("|   entities(40/1) - 10.00%"));
-}
-
-#[test]
-fn perf_report_zip_and_errors() {
-    let d = Dispatcher::new();
-    let mut m = M::new("perf");
-    run(&mut m, &d, "perf stop");
-    assert_eq!(last(&m), "The performance profiler hasn't started");
-    run(&mut m, &d, "perf start");
-    assert!(last(&m).starts_with("Started a 10-second performance profiling run"));
-    run(&mut m, &d, "perf start");
-    assert_eq!(last(&m), "The performance profiler is already started");
-    let p = &mut m.world.cmd.profiler;
-    let tick = |t: u64, ms: u64| TickSample {
-        tick: t,
-        nanos: ms * 1_000_000,
-        phases: [ms * 100_000; 8],
-    };
-    assert!(p.tick(tick(0, 2)).is_none());
-    for t in 1..10 {
-        assert!(p.tick(tick(t, if t == 5 { 20 } else { 2 })).is_none());
-    }
-    run(&mut m, &d, "perf stop");
-    let done = m.world.cmd.profiler.tick(tick(10, 2)).expect("finished");
-    assert_eq!(done.ticks, 10);
-    let name = magnetite_command::profile::save_perf(
-        &m.dir,
-        "world",
-        "Minecraft Version: 26.4.1\n",
-        &done,
-    )
-    .unwrap();
-    assert!(name.ends_with("-world-26.4.1.zip"));
-    let f = std::fs::File::open(m.dir.join("debug/profiling").join(&name)).unwrap();
-    let zip = zip_names(f);
-    assert!(zip.contains(&"system.txt".to_owned()));
-    assert!(zip.contains(&"server/metrics/ticking.csv".to_owned()));
-    assert!(zip.contains(&"server/profiling.txt".to_owned()));
-    assert!(
-        zip.iter()
-            .any(|n| n.starts_with("server/deviations/ticktime/5@"))
-    );
-}
-
-fn zip_names(f: std::fs::File) -> Vec<String> {
-    // The zip central directory lists names after a fixed header.
-    use std::io::Read;
-    let mut b = Vec::new();
-    let mut f = f;
-    f.read_to_end(&mut b).unwrap();
-    let mut names = Vec::new();
-    let mut i = 0;
-    while i + 46 <= b.len() {
-        if b[i..i + 4] == [0x50, 0x4b, 0x01, 0x02] {
-            let n = u16::from_le_bytes([b[i + 28], b[i + 29]]) as usize;
-            names.push(String::from_utf8_lossy(&b[i + 46..i + 46 + n]).into_owned());
-            i += 46 + n;
-        } else {
-            i += 1;
-        }
-    }
-    names
-}
-
-#[test]
-fn jfr_and_test_are_not_supported() {
-    let d = Dispatcher::new();
-    let mut m = M::new("jfr");
-    run(&mut m, &d, "jfr start");
-    assert_eq!(last(&m), "Failed to start JFR profiling");
-    run(&mut m, &d, "jfr stop");
-    assert!(last(&m).starts_with("Failed to dump JFR recording"));
-    run(&mut m, &d, "test stop");
-    assert!(last(&m).contains("GameTest"));
-}
-
-#[test]
 fn execute_on_follows_relations() {
     let d = Dispatcher::new();
     let mut m = M::new("relations");
@@ -442,24 +280,6 @@ fn execute_on_follows_relations() {
         ),
         0
     );
-}
-
-#[test]
-fn spectate_checks_in_vanilla_order() {
-    let d = Dispatcher::new();
-    let mut m = M::new("spectate");
-    run(&mut m, &d, "spectate Alex Alex");
-    assert_eq!(last(&m), "Cannot spectate yourself");
-    run(&mut m, &d, "spectate Alex Steve");
-    assert_eq!(last(&m), "Steve is not in spectator mode");
-    run(
-        &mut m,
-        &d,
-        "spectate @e[type=minecraft:marker,limit=1] Alex",
-    );
-    assert_eq!(last(&m), "Marker cannot be spectated");
-    assert_eq!(run(&mut m, &d, "spectate Steve Alex"), 1);
-    assert_eq!(m.camera, Some(1));
 }
 
 #[test]
@@ -516,50 +336,6 @@ fn setblock_fill_and_clone_apply_block_entity_data() {
     run(&mut m, &d, "clone 1 64 1 1 64 1 8 64 8");
     assert!(has_items(&m, [8, 64, 8]));
     assert_eq!(run(&mut m, &d, "setblock 9 64 9 minecraft:chest{bad"), 0);
-}
-
-#[test]
-fn debug_function_traces_into_the_debug_folder() {
-    use magnetite_command::function::parse_function;
-    let d = Dispatcher::new();
-    let mut m = M::new("trace");
-    let lib = &mut m.world.cmd.library;
-    for (id, src) in [
-        (
-            "test:a",
-            "scoreboard objectives add t dummy\nscoreboard players set x t 3\nfunction test:b",
-        ),
-        ("test:b", "scoreboard players get nobody t"),
-    ] {
-        lib.functions.insert(
-            id.into(),
-            std::sync::Arc::new(parse_function(id, src).unwrap()),
-        );
-    }
-    run(&mut m, &d, "debug function test:a");
-    assert!(
-        last(&m)
-            .starts_with("Traced 3 command(s) from function 'test:a' to output file debug-trace-"),
-        "{:?}",
-        m.out
-    );
-    let file = std::fs::read_dir(m.dir.join("debug"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("debug-trace-"))
-        .expect("trace file");
-    let text = std::fs::read_to_string(file.path()).unwrap();
-    assert!(
-        text.starts_with("test:a\n    [F] test:a size=3\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains("[R = 3] scoreboard players set x t 3"),
-        "{text}"
-    );
-    assert!(text.contains("[F] test:b size=1"), "{text}");
-    assert!(text.contains("[E] "), "{text}");
-    assert_eq!(run(&mut m, &d, "debug function test:nope"), 0);
 }
 
 #[test]

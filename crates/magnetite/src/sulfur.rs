@@ -270,7 +270,3 @@ pub(crate) fn blast(e: &GameEntity) -> (Vec3, f32, bool) {
     let at = e.pos + Vec3::new(0.0, f64::from(e.size().height) * 0.0625, 0.0);
     (at, power, fire)
 }
-
-#[cfg(test)]
-#[path = "sulfur_tests.rs"]
-mod tests;

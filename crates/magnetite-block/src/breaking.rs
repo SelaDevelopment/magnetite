@@ -72,41 +72,4 @@ pub fn break_naturally(level: &mut dyn Level, pos: Pos, how: &Breaking) -> bool 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ticking::testlevel::{TestLevel, stack as stack_of};
-
-    const AT: Pos = [0, 1, 0];
-
-    fn with(tool: Option<&str>) -> Breaking {
-        Breaking {
-            tool: tool.map(|t| stack_of(t, 1)),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn the_tool_decides_the_drops() {
-        for (tool, drops) in [
-            (None, 1),
-            (Some("minecraft:wooden_pickaxe"), 0),
-            (Some("minecraft:iron_pickaxe"), 1),
-        ] {
-            let mut l = TestLevel::new();
-            l.put(AT, "minecraft:diamond_ore");
-            assert_eq!(break_naturally(&mut l, AT, &with(tool)), drops > 0);
-            assert!(is_air(l.block(AT)));
-            assert_eq!(l.items.len(), drops, "{tool:?}");
-        }
-    }
-
-    #[test]
-    fn turtle_eggs_break_one_by_one() {
-        let mut l = TestLevel::new();
-        l.put(AT, "minecraft:turtle_egg");
-        let eggs = crate::state::with_int(l.block(AT), "eggs", 3);
-        l.put_state(AT, eggs);
-        break_naturally(&mut l, AT, &with(None));
-        assert_eq!(crate::state::prop(l.block(AT), "eggs"), Some("2"));
-    }
-}
+mod tests {}

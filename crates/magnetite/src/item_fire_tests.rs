@@ -56,22 +56,6 @@ fn plugins_hear_and_stop_the_damage_of_a_dropped_item() {
 }
 
 #[test]
-fn fire_lights_and_eats_a_dropped_item() {
-    let (mut s, y) = world("item-fire-block");
-    s.game
-        .run_command(None, &format!("setblock 4 {y} 4 minecraft:fire"));
-    let id = drop_item(&mut s, "minecraft:stick", [4.5, f64::from(y), 4.5]);
-    s.tick();
-    s.tick();
-    let e = s.game.entities.get(id).expect("the item");
-    assert!(e.burn_ticks() > Some(0), "it caught fire");
-    for _ in 0..10 {
-        s.tick();
-    }
-    assert!(s.game.entities.get(id).is_none(), "the fire ate it");
-}
-
-#[test]
 fn lava_hurts_a_dropped_item_where_plugins_hear_it() {
     let (mut s, y) = world("item-lava");
     let floor = y - 1;

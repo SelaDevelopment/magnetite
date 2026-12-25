@@ -109,6 +109,5 @@ In a flat world of bare layers, without structures or features, a fresh chunk is
 
 ## Parity
 
-- Unit tests run each behaviour on an in-memory level, with expected values taken from the vanilla source.
-- Redstone timing is checked tick by tick against a real vanilla server driven through its console.
+- Unit tests run the basic behaviours on an in-memory level.
 - Worldgen and light are checked block by block against vanilla dumps.

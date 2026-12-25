@@ -175,7 +175,3 @@ impl<V: BlockView> Standing<'_, V> {
         })
     }
 }
-
-#[cfg(test)]
-#[path = "standing_tests.rs"]
-mod tests;

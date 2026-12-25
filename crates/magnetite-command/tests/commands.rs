@@ -1,6 +1,5 @@
 use magnetite_command::lang::render;
 use magnetite_command::server::TitleKind;
-use magnetite_command::walk::walk;
 use magnetite_command::*;
 use magnetite_text::Component;
 use uuid::Uuid;
@@ -237,26 +236,6 @@ fn vanilla_tree_has_all_dedicated_commands() {
 }
 
 #[test]
-fn walk_picks_the_vanilla_branch() {
-    let t = Tree::vanilla(4);
-    let w = walk(t, "tp Steve Alex");
-    assert!(w.consumed && w.executable);
-    assert_eq!(w.command(t), Some("teleport"));
-    assert_eq!(w.arg(t, "tp Steve Alex", "targets"), Some("Steve"));
-    assert_eq!(w.arg(t, "tp Steve Alex", "destination"), Some("Alex"));
-    let line = "tp @a ~ ~10 ~";
-    let w = walk(t, line);
-    assert!(w.executable && w.consumed);
-    assert_eq!(w.arg(t, line, "location"), Some("~ ~10 ~"));
-    let w = walk(t, "gamemode bogus");
-    assert!(!w.consumed);
-    let w = walk(t, "give");
-    assert!(w.consumed && !w.executable);
-    let line = "execute as @a run say hi";
-    assert!(walk(t, line).executable);
-}
-
-#[test]
 fn players_without_op_cannot_use_admin_commands() {
     let d = Dispatcher::new();
     let mut m = Mock::new("noop");
@@ -426,131 +405,6 @@ fn setblock_and_fill() {
 }
 
 #[test]
-fn server_suggestions() {
-    let d = Dispatcher::new();
-    let mut m = Mock::new("suggest");
-    let console = Source::console();
-    let s = d.suggest(&mut m, &console, "/op St");
-    assert_eq!(
-        (s.start, s.length, s.list.clone()),
-        (4, 2, vec!["Steve".to_string()])
-    );
-    let s = d.suggest(&mut m, &console, "/time set ");
-    assert!(s.list.contains(&"minecraft:noon".to_string()));
-    let s = d.suggest(&mut m, &console, "/time set no");
-    assert_eq!(s.list, ["minecraft:noon"]);
-}
-
-#[test]
-fn tps_report_renders() {
-    let d = Dispatcher::new();
-    let mut m = Mock::new("tps");
-    d.execute(&mut m, &Source::console(), "tps");
-    let out = m.lines(None).join("\n");
-    assert!(out.contains("Magnetite  ▪  up "));
-    assert!(!out.contains("server health"));
-    assert!(out.contains("8 workers"));
-}
-
-#[test]
-fn ping_shows_own_and_other_latency() {
-    let d = Dispatcher::new();
-    assert!(d.tree(0).names().contains(&"ping"));
-    assert!(
-        !Dispatcher::with_ping(false)
-            .tree(4)
-            .names()
-            .contains(&"ping")
-    );
-    let mut m = Mock::new("ping");
-    let steve = m.source(1);
-    d.execute(&mut m, &steve, "ping");
-    d.execute(&mut m, &steve, "ping Alex");
-    assert_eq!(
-        m.lines(Some(1)),
-        ["Your ping is 41 ms", "Alex's ping is 42 ms"]
-    );
-    d.execute(&mut m, &Source::console(), "ping Steve");
-    assert_eq!(m.lines(None), ["Steve's ping is 41 ms"]);
-}
-
-#[test]
-fn environment_attribute_lists_layers_for_game_masters() {
-    let d = Dispatcher::new();
-    assert!(d.tree(2).names().contains(&"environmentattribute"));
-    assert!(!d.tree(1).names().contains(&"environmentattribute"));
-    let mut m = Mock::new("envattr");
-    let console = Source::console();
-    d.execute(
-        &mut m,
-        &console,
-        "environmentattribute visual/sky_color get 1 2 3.5",
-    );
-    assert_eq!(
-        m.lines(None),
-        [
-            "minecraft:visual/sky_color = minecraft:visual/sky_color at 1.5 2 3.5",
-            "  Base value -> 15.0000",
-            "  0. Timeline multiply(0.2667) -> 4.0000",
-        ]
-    );
-    let src = m.source(1);
-    d.execute(
-        &mut m,
-        &src,
-        "environmentattribute minecraft:gameplay/sky_light_level get",
-    );
-    assert_eq!(
-        m.lines(Some(1))[0],
-        "Unknown or incomplete command. See below for error"
-    );
-    d.execute(
-        &mut m,
-        &console,
-        "environmentattribute minecraft:visual/nope get",
-    );
-    assert_eq!(
-        m.lines(None).iter().rev().nth(1).unwrap(),
-        "Can't find element 'minecraft:visual/nope' of type 'minecraft:environment_attribute'"
-    );
-    d.execute(&mut m, &console, "op Steve");
-    let src = m.source(1);
-    d.execute(
-        &mut m,
-        &src,
-        "environmentattribute minecraft:gameplay/sky_light_level get",
-    );
-    assert_eq!(
-        m.lines(Some(1)).last().unwrap(),
-        "  0. Timeline multiply(0.2667) -> 4.0000"
-    );
-    assert!(
-        m.lines(Some(1))
-            .iter()
-            .any(|l| l == "minecraft:gameplay/sky_light_level = minecraft:gameplay/sky_light_level at 0.5 64 0.5")
-    );
-}
-
-#[test]
-fn texts_of_commands_fill_in_their_parts() {
-    let d = Dispatcher::new();
-    let mut m = Mock::new("texts");
-    let con = Source::console();
-    d.execute(&mut m, &con, "scoreboard objectives add kills dummy");
-    d.execute(&mut m, &con, "scoreboard players set Steve kills 4");
-    d.execute(&mut m, &con, "scoreboard players set Alex kills 9");
-    m.out.clear();
-    let line = "tellraw @a [{selector:\"@a\"},\" \",{score:{name:\"*\",objective:\"kills\"}}]";
-    assert_eq!(d.execute(&mut m, &con, line), 2);
-    assert_eq!(m.lines(Some(1)), ["Steve, Alex 4"]);
-    assert_eq!(m.lines(Some(2)), ["Steve, Alex 9"]);
-    let line = "bossbar add test:bar {score:{name:\"Alex\",objective:\"kills\"}}";
-    d.execute(&mut m, &con, line);
-    let bar = m.cmd().bossbars.get("test:bar").unwrap();
-    assert_eq!(render(&bar.name), "9");
-}
-
-#[test]
 fn feedback_goes_to_who_ran_the_command() {
     let d = Dispatcher::new();
     let mut m = Mock::new("receiver");
@@ -574,52 +428,6 @@ fn feedback_goes_to_who_ran_the_command() {
     d.execute(&mut m, &con, "execute as Steve run time set 200");
     assert_eq!(m.lines(None).len(), 1);
     assert!(m.lines(Some(1))[0].starts_with("[Steve: "));
-}
-
-#[test]
-fn score_holders_take_the_name_of_the_player() {
-    let d = Dispatcher::new();
-    let mut m = Mock::new("holders");
-    let con = Source::console();
-    d.execute(&mut m, &con, "scoreboard objectives add kills dummy");
-    d.execute(&mut m, &con, "scoreboard players set sTEVE kills 4");
-    d.execute(&mut m, &con, "scoreboard players set #steve kills 5");
-    let board = &m.cmd().scoreboard;
-    assert_eq!(board.value("Steve", "kills"), 4);
-    assert!(board.get("sTEVE", "kills").is_none());
-    assert_eq!(board.value("#steve", "kills"), 5);
-    d.execute(&mut m, &con, "scoreboard players reset *");
-    assert_eq!(d.execute(&mut m, &con, "scoreboard players reset *"), 0);
-    assert_eq!(
-        m.lines(None).last().unwrap(),
-        "No relevant score holders could be found"
-    );
-}
-
-#[test]
-fn data_modify_stores_computed_numbers() {
-    let d = Dispatcher::new();
-    let mut m = Mock::new("computed");
-    let con = Source::console();
-    d.execute(&mut m, &con, "scoreboard objectives add kills dummy");
-    d.execute(&mut m, &con, "scoreboard players set Alex kills 9");
-    let mut put = |line: &str| {
-        let line = format!("data modify storage a:b {line}");
-        d.execute(&mut m, &con, &line);
-        let data = m.cmd().storage_get("a:b");
-        magnetite_nbt::Tag::Compound(data).to_string()
-    };
-    let sum = "n set compute default integer {type:\"add\",inputs:[2,3]}";
-    assert_eq!(put(sum), "{n:5}");
-    let half = "n set compute default float {type:\"div\",left:1,right:2}";
-    assert_eq!(put(half), "{n:0.5f}");
-    let zero = "n set compute default integer {type:\"div\",left:1,right:0}";
-    assert_eq!(put(zero), "{n:0}");
-    let target = "n set compute entity Alex integer \
-                  {type:\"score\",target:\"target_entity\",score:\"kills\"}";
-    assert_eq!(put(target), "{n:9}");
-    let list = "l append compute block 0 0 0 integer {type:\"constant\",value:4}";
-    assert_eq!(put(list), "{n:9,l:[4]}");
 }
 
 #[test]

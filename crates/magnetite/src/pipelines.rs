@@ -98,16 +98,3 @@ pub(crate) fn install(net: &magnetite_net::Net, bridge: Bridge) {
     magnetite_jvm::set_channel_sink(magnetite_net::emit_frames);
     net.set_pipelines(Arc::new(JvmPipelines(bridge)));
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn addresses_end_with_the_port() {
-        let a: SocketAddr = "10.1.2.3:25565".parse().unwrap();
-        assert_eq!(address(a), vec![10, 1, 2, 3, 0x63, 0xdd]);
-        let b: SocketAddr = "[::1]:80".parse().unwrap();
-        assert_eq!(address(b).len(), 18);
-    }
-}

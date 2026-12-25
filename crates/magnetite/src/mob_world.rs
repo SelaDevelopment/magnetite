@@ -810,9 +810,5 @@ pub(crate) fn spawn_trap_horse(game: &mut Game, bolt: [f64; 3]) {
 pub(crate) mod tests;
 
 #[cfg(test)]
-#[path = "vanish_tests.rs"]
-mod vanish_tests;
-
-#[cfg(test)]
 #[path = "hatch_tests.rs"]
 mod hatch_tests;

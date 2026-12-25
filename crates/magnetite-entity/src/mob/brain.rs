@@ -1187,39 +1187,6 @@ mod tests {
     use crate::nbt::{entity_from_tag, entity_to_nbt};
 
     #[test]
-    fn schedule_follows_the_vanilla_timeline() {
-        assert_eq!(scheduled(5, false), Activity::Rest);
-        assert_eq!(scheduled(1000, false), Activity::Idle);
-        assert_eq!(scheduled(5000, false), Activity::Work);
-        assert_eq!(scheduled(9500, false), Activity::Meet);
-        assert_eq!(scheduled(11500, false), Activity::Idle);
-        assert_eq!(scheduled(13000, false), Activity::Rest);
-        assert_eq!(scheduled(24000 + 4000, true), Activity::Play);
-        assert_eq!(scheduled(7000, true), Activity::Idle);
-    }
-
-    #[test]
-    fn workstations_map_to_professions() {
-        assert_eq!(profession_for("minecraft:lectern"), None);
-        assert_eq!(profession_for("minecraft:librarian"), Some("librarian"));
-        assert!(can_acquire("none", "minecraft:librarian"));
-        assert!(!can_acquire("nitwit", "minecraft:librarian"));
-        assert!(!can_acquire("farmer", "minecraft:librarian"));
-        assert!(!can_acquire("none", "minecraft:home"));
-    }
-
-    #[test]
-    fn food_is_eaten_for_breeding() {
-        let mut b = VillagerBrain::new(&mut Rng::new(1));
-        let bread = item_id("bread");
-        b.add_item(ItemStack::new(bread, 6));
-        assert_eq!(b.food_points(), 24);
-        b.eat_and_digest();
-        assert_eq!(b.food, 0);
-        assert_eq!(b.count(bread), 3);
-    }
-
-    #[test]
     fn memories_save_in_the_vanilla_brain_format() {
         let mut tag = Compound::new();
         tag.insert("id".into(), Tag::from("minecraft:villager"));

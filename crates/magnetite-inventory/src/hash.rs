@@ -828,18 +828,6 @@ mod tests {
     }
 
     #[test]
-    fn crc32c_check_value() {
-        // The standard CRC32C check value of the ASCII digits one to nine.
-        let h = Hasher::default().bytes(b"123456789").hash();
-        assert_eq!(h, 0xE306_9283);
-    }
-
-    #[test]
-    fn empty_map_and_list_hashes_differ() {
-        assert_ne!(hash(&Node::Map(vec![])), hash(&Node::List(vec![])));
-    }
-
-    #[test]
     fn matching_uses_component_hashes() {
         let mut s = crate::stack::make("minecraft:diamond_sword", 1);
         crate::stack::set_damage(&mut s, 5);

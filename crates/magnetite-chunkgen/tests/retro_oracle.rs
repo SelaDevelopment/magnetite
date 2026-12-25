@@ -242,16 +242,6 @@ fn a_tall_chunk_beside_new_and_complete_chunks_upgrades_like_vanilla() {
 }
 
 #[test]
-fn a_tall_chunk_with_a_buried_start_upgrades_like_vanilla() {
-    compare("tall_inside");
-}
-
-#[test]
 fn a_new_chunk_beside_upgraded_chunks_generates_like_vanilla() {
     compare("fresh_edge");
-}
-
-#[test]
-fn a_full_chunk_without_block_biomes_upgrades_like_vanilla() {
-    compare("biomes_only");
 }

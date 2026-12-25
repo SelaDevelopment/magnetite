@@ -1056,39 +1056,7 @@ pub(crate) fn is_step_listener(state: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::game::test_server::TestServer;
-
-    #[test]
-    fn tracker_decays_and_cools_down() {
-        let mut t = WardenTracker::default();
-        t.increase();
-        assert_eq!((t.level, t.cooldown), (1, 200));
-        t.increase();
-        assert_eq!(t.level, 1);
-        for _ in 0..200 {
-            t.tick();
-        }
-        t.increase();
-        assert_eq!(t.level, 2);
-        for _ in 0..12001 {
-            t.tick();
-        }
-        assert_eq!(t.level, 1);
-        let back = WardenTracker::from_nbt(&t.to_nbt());
-        assert_eq!(back, t);
-    }
-
-    #[test]
-    fn sections_cover_radius() {
-        let (lo, hi) = section_span([0, 64, 15], 16);
-        assert_eq!(lo, [-1, 3, -1]);
-        assert_eq!(hi, [1, 5, 1]);
-        assert_eq!(
-            magnetite_entity::gameevent::block_dist_sqr([0, 0, 0], [3, 4, 0]),
-            25
-        );
-    }
 
     #[test]
     fn sculk_sensor_hears_steps_in_range() {

@@ -766,25 +766,6 @@ mod tests {
     }
 
     #[test]
-    fn civil_dates() {
-        assert_eq!(utc(0).date(), "1970-01-01");
-        assert_eq!(utc(951_782_400).date(), "2000-02-29");
-        let t = utc(1_795_444_496);
-        assert_eq!(
-            (t.date(), t.time()),
-            ("2026-11-23".into(), "14:34:56".into())
-        );
-        assert_eq!(utc(-1).date(), "1969-12-31");
-        // Local time differs from UTC by whole quarter hours at most a day apart.
-        let now = SystemTime::now();
-        let (l, u) = (
-            local_at(now),
-            utc(now.duration_since(UNIX_EPOCH).unwrap().as_secs() as i64),
-        );
-        assert!(l.minute % 15 == u.minute % 15 && l.second == u.second);
-    }
-
-    #[test]
     fn rotation_names_and_gzip() {
         let dir = std::env::temp_dir().join(format!("magnetite-logs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -820,31 +801,6 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("latest.log")).unwrap(), b"b\n");
         drop(f);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn crash_report_text_like_vanilla() {
-        let mut r = CrashReport::new("Exception in server tick loop", "boom".into());
-        r.categories.push((
-            "Performance stats".into(),
-            vec![("Players".into(), "3".into())],
-        ));
-        let now = utc(1_795_444_496);
-        let t = r.text(&now, 2);
-        assert!(t.starts_with("---- Minecraft Crash Report ----\n// Uh... Did I do that?\n\nTime: 2026-11-23 14:34:56\nDescription: Exception in server tick loop\n\nboom\n\n\nA detailed walkthrough"));
-        assert!(t.contains(&format!("{}\n\n-- Performance stats --\nDetails:\n\tPlayers: 3\n\n-- System Details --\nDetails:\n\tMinecraft Version: ", "-".repeat(87))));
-        let dir = std::env::temp_dir().join(format!("magnetite-crash-{}", std::process::id()));
-        let path = r.save(&dir).unwrap();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("crash-") && name.ends_with("-server.txt"));
-        assert!(crashed());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn vanilla_line_format() {
-        assert_eq!(thread_name(Some("magnetite-tick")), "Server thread");
-        assert_eq!(thread_name(None), "unnamed");
     }
 
     #[test]

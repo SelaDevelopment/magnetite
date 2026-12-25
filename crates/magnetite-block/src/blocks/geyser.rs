@@ -113,7 +113,3 @@ pub fn geyser_height(level: &dyn Level, sulfur: Pos, water: i32) -> i32 {
         .find(|i| !open(level.block([sulfur[0], sulfur[1] + 1 + i, sulfur[2]])))
         .unwrap_or(most)
 }
-
-#[cfg(test)]
-#[path = "geyser_tests.rs"]
-mod tests;

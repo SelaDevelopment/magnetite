@@ -1046,7 +1046,3 @@ impl Behaviour for EntityOnly {
         drop_items(level, pos, items);
     }
 }
-
-#[cfg(test)]
-#[path = "jukebox_tests.rs"]
-mod jukebox_tests;

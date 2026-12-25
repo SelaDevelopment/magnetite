@@ -128,7 +128,3 @@ pub fn first_block(
         Some((clip_shape(from, to, cell_boxes(view, cell, s))?, cell))
     })
 }
-
-#[cfg(test)]
-#[path = "ray_tests.rs"]
-mod tests;

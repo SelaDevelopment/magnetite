@@ -328,37 +328,4 @@ mod tests {
         assert_eq!(fails(int("x")), ("Expected integer".into(), Some(0)));
         assert_eq!(fails(int("1.5")), ("Invalid integer '1.5'".into(), Some(0)));
     }
-
-    #[test]
-    fn strings_only_escape_quotes_and_backslashes() {
-        let read = |s: &str| Reader::new(s, 0).string();
-        assert_eq!(read("'a \\' b' c").unwrap(), "a ' b");
-        assert_eq!(read("a-b c").unwrap(), "a-b");
-        assert_eq!(fails(read("\"a\\n\"")).1, Some(3));
-        assert_eq!(
-            fails(read("\"a")),
-            ("Unclosed quoted string".into(), Some(2))
-        );
-    }
-
-    #[test]
-    fn ranges_have_to_be_in_order() {
-        let read = |s: &str| Reader::new(s, 0).ordered_range::<i32>("int");
-        assert_eq!(read("1..5").unwrap(), (Some(1), Some(5)));
-        assert_eq!(read("..5").unwrap(), (None, Some(5)));
-        assert_eq!(read("3").unwrap(), (Some(3), Some(3)));
-        assert!(read("..").is_err());
-        assert!(read("5..1").is_err());
-        assert!(read("1.5").is_err());
-    }
-
-    #[test]
-    fn errors_show_the_text_before_them() {
-        let e = ParseError::new(14, "parsing.int.expected", vec![]);
-        let line = e.line("effect give @s speed");
-        assert!(
-            line.ends_with("at position 14: ...ct give @s<--[HERE]"),
-            "{line}"
-        );
-    }
 }

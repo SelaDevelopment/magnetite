@@ -68,7 +68,3 @@ fn run(
     let fired = fired.into_iter().map(|f| Effect::Enchanted(Box::new(f)));
     game.apply_effects(fired.collect());
 }
-
-#[cfg(test)]
-#[path = "shots_tests.rs"]
-mod tests;

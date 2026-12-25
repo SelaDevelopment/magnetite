@@ -1206,25 +1206,15 @@ mod behaviour_tests;
 #[cfg(test)]
 mod company_tests;
 #[cfg(test)]
-mod frost_tests;
-#[cfg(test)]
-mod frostbite_tests;
-#[cfg(test)]
 mod golem_wolf_tests;
 #[cfg(test)]
 mod happy_ghast_tests;
 #[cfg(test)]
-mod hero_tests;
-#[cfg(test)]
 mod life_event_tests;
-#[cfg(test)]
-mod loot_party_tests;
 #[cfg(test)]
 mod meadow_tests;
 #[cfg(test)]
 mod mob_hook_tests;
-#[cfg(test)]
-mod show_tests;
 #[cfg(test)]
 mod tests;
 

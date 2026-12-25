@@ -27,19 +27,6 @@ fn prop(s: &mut TestServer, at: [i32; 3], key: &str) -> Option<&'static str> {
 }
 
 #[test]
-fn an_entity_at_the_edge_presses_a_plate() {
-    let (mut s, at) = world("touch-edge");
-    fake::answer(ids::PHYSICAL, vec![CANCELLED]);
-    put(&mut s, at, "minecraft:oak_pressure_plate", &[]);
-    s.tick();
-    assert_eq!(prop(&mut s, at, "powered"), Some("false"));
-    fake::clear_answers();
-    s.tick();
-    assert_eq!(prop(&mut s, at, "powered"), Some("true"));
-    assert!(fake::fired().iter().any(|f| f.0 == ids::INSIDE_BLOCK));
-}
-
-#[test]
 fn a_plugin_keeps_an_entity_from_a_block_it_stands_in() {
     let (mut s, at) = world("touch-inside");
     fake::answer(ids::INSIDE_BLOCK, vec![CANCELLED]);

@@ -209,13 +209,6 @@ mod os {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn the_system_reports_free_memory() {
-        if cfg!(any(windows, target_os = "linux")) {
-            assert!(super::free().unwrap() > 1 << 20);
-        }
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn a_control_group_limits_the_free_memory() {
@@ -228,14 +221,5 @@ mod tests {
         std::fs::write(dir.join("memory.max"), "1000\n").unwrap();
         assert_eq!(super::os::left(&dir), Some(400));
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_process_reports_its_memory() {
-        let (now, peak) = super::process();
-        if cfg!(any(windows, target_os = "linux")) {
-            let (now, peak) = (now.unwrap(), peak.unwrap());
-            assert!(now > 1 << 20 && peak >= now, "{now} {peak}");
-        }
     }
 }

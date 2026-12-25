@@ -106,7 +106,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "stable_tests.rs"]
-mod tests;

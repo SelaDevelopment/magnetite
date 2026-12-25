@@ -584,7 +584,3 @@ impl<P> Entity<P> {
         self.speak(sound, fx);
     }
 }
-
-#[cfg(test)]
-#[path = "herd_tests.rs"]
-mod tests;

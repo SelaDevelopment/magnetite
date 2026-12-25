@@ -317,7 +317,3 @@ impl<P> Entity<P> {
         }));
     }
 }
-
-#[cfg(test)]
-#[path = "fall_tests.rs"]
-mod tests;

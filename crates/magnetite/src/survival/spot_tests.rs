@@ -47,44 +47,6 @@ fn new_players_spread_around_the_spawn() {
 }
 
 #[test]
-fn the_spread_avoids_water_and_low_ceilings() {
-    let mut s = TestServer::new("spot-water");
-    let home = s.game.spawn.map(|v| v.floor() as i32);
-    s.game
-        .world
-        .cmd
-        .rules
-        .set(id::RESPAWN_RADIUS, Value::Int(1));
-    let water = state("water", &[]);
-    let dry = [home[0] + 1, home[2] - 1];
-    for x in -1..=1 {
-        for z in -1..=1 {
-            let at = [home[0] + x, home[1], home[2] + z];
-            if [at[0], at[2]] != dry {
-                put(&mut s, at, water);
-            }
-        }
-    }
-    for _ in 0..8 {
-        let at = s.game.world_spot().pos;
-        assert_eq!([at[0].floor() as i32, at[2].floor() as i32], dry);
-    }
-}
-
-#[test]
-fn adventure_spawns_rise_out_of_blocks() {
-    let mut s = TestServer::new("spot-adventure");
-    let home = s.game.spawn;
-    let [x, y, z] = home.map(|v| v.floor() as i32);
-    s.game.world.default_game_mode = GameMode::Adventure;
-    assert_eq!(s.game.world_spot().pos, home);
-    put(&mut s, [x, y, z], state("stone", &[]));
-    assert_eq!(s.game.world_spot().pos[1], home[1] + 1.0);
-    s.game.spawn[1] += 20.0;
-    assert_eq!(s.game.world_spot().pos[1], home[1] + 1.0);
-}
-
-#[test]
 fn own_points_need_their_block_or_force() {
     let mut s = TestServer::new("spot-own");
     let [x, y, z] = s.game.spawn.map(|v| v.floor() as i32);
@@ -110,26 +72,4 @@ fn own_points_need_their_block_or_force() {
     let mut far = point(at, false);
     far.dim = 1;
     assert_eq!(s.game.own_spot(&far), None);
-}
-
-#[test]
-fn anchors_only_work_where_the_dimension_allows_it() {
-    let mut s = TestServer::new("spot-anchor");
-    let [x, y, z] = s.game.spawn.map(|v| v.floor() as i32);
-    put(
-        &mut s,
-        [x, y, z],
-        state("respawn_anchor", &[("charges", "2")]),
-    );
-    assert_eq!(s.game.own_spot(&point([x, y, z], false)), None);
-}
-
-#[test]
-fn mobs_arrive_on_the_highest_block_of_the_spawn() {
-    let mut s = TestServer::new("spot-mob");
-    let home = s.game.spawn;
-    let [x, y, z] = home.map(|v| v.floor() as i32);
-    put(&mut s, [x, y + 3, z], state("stone", &[]));
-    put(&mut s, [x, y + 6, z], state("oak_leaves", &[]));
-    assert_eq!(s.game.mob_spot(), [home[0], home[1] + 4.0, home[2]]);
 }

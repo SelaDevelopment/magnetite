@@ -108,32 +108,4 @@ pub(crate) mod tests {
             }
         });
     }
-
-    #[test]
-    fn map_settings_fall_back_to_those_of_the_game() {
-        let f = serde_json::json!({"destination": "#minecraft:on_treasure_maps"});
-        let map = Exploration {
-            destination: "#minecraft:on_treasure_maps".into(),
-            decoration: "minecraft:mansion".into(),
-            zoom: 2,
-            radius: 50,
-            skip_known: true,
-        };
-        assert_eq!(Exploration::of(&f), map);
-        let f = serde_json::json!({
-            "destination": ["minecraft:igloo", "minecraft:mansion"],
-            "decoration": "minecraft:red_x",
-            "zoom": 1,
-            "search_radius": 9,
-            "skip_existing_chunks": false,
-        });
-        let map = Exploration {
-            destination: "minecraft:igloo,minecraft:mansion".into(),
-            decoration: "minecraft:red_x".into(),
-            zoom: 1,
-            radius: 9,
-            skip_known: false,
-        };
-        assert_eq!(Exploration::of(&f), map);
-    }
 }

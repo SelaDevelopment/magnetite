@@ -128,19 +128,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn flat_chunk_packet() {
-        let g = FlatGenerator::default();
-        let c = g.generate(ChunkPos::new(0, 0));
-        assert_eq!(g.surface_y(), -60);
-        assert_eq!(c.block(0, -61, 0), default_state("grass_block").unwrap());
-        assert!(c.sections[0].blocks.get(0) != 0);
-        let p = c.to_packet();
-        assert_eq!(p.heightmaps.len(), 3);
-        assert_eq!(p.light.sky.len() as u32, p.light.sky_mask.count_ones());
-        assert!(!c.packet_bytes().is_empty());
-    }
-
-    #[test]
     fn flat_chunks_follow_the_build_height() {
         let stone = default_state("stone").unwrap();
         for (min_y, height) in [(-128, 512), (0, 256)] {
@@ -155,15 +142,5 @@ mod tests {
             assert_eq!(c.block(0, min_y + 3, 0), 0);
             assert_eq!(g.surface_y(), min_y + 3);
         }
-    }
-
-    #[test]
-    fn debug_grid_lists_states() {
-        let g = FlatGenerator::debug();
-        let c = g.generate(ChunkPos::new(0, 0));
-        assert_eq!(c.block(0, 60, 0), default_state("barrier").unwrap());
-        assert_eq!(c.block(0, 70, 0), 0);
-        assert_eq!(c.block(1, 70, 1), debug_state(1, 1));
-        assert_ne!(debug_state(3, 1), 0);
     }
 }

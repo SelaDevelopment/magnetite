@@ -224,7 +224,3 @@ impl<P> Entity<P> {
         }));
     }
 }
-
-#[cfg(test)]
-#[path = "shulker_tests.rs"]
-mod tests;

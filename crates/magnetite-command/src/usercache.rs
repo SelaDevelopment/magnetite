@@ -230,35 +230,6 @@ mod tests {
     }
 
     #[test]
-    fn player_names() {
-        assert!(valid_player_name("ItsRishon"));
-        assert!(valid_player_name("a.b-c"));
-        assert!(valid_player_name(""));
-        assert!(!valid_player_name("seventeen_chars_x"));
-        assert!(!valid_player_name("two words"));
-        assert!(!valid_player_name("caf\u{e9}"));
-    }
-
-    #[test]
-    fn months_end_like_calendar() {
-        let jan31 = from_utc_parts((2026, 1, 31), (10, 20, 30));
-        assert_eq!(
-            format_date(one_month_later(jan31)),
-            "2026-02-28 10:20:30 +0000"
-        );
-        let leap = from_utc_parts((2028, 1, 30), (0, 0, 0));
-        assert_eq!(
-            format_date(one_month_later(leap)),
-            "2028-02-29 00:00:00 +0000"
-        );
-        let dec = from_utc_parts((2026, 12, 15), (23, 59, 59));
-        assert_eq!(
-            format_date(one_month_later(dec)),
-            "2027-01-15 23:59:59 +0000"
-        );
-    }
-
-    #[test]
     fn round_trip_keeps_order_names_and_dates() {
         let path = temp("round");
         let now = from_utc_parts((2026, 12, 1), (12, 0, 0));

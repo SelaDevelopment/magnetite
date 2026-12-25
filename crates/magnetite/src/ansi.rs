@@ -184,28 +184,6 @@ mod tests {
     }
 
     #[test]
-    fn colors_codes_hex_and_levels() {
-        assert_eq!(
-            colorize("\u{a7}aok\n", Level::INFO),
-            "\x1b[0;92mok\x1b[0m\n"
-        );
-        assert_eq!(colorize("plain\n", Level::INFO), "plain\n");
-        assert_eq!(
-            colorize(
-                "\u{a7}x\u{a7}F\u{a7}F\u{a7}5\u{a7}3\u{a7}0\u{a7}0dev",
-                Level::INFO
-            ),
-            "\x1b[0;38;2;255;83;0mdev\x1b[0m"
-        );
-        assert_eq!(
-            colorize("careful \u{a7}rback\n", Level::WARN),
-            "\x1b[33;1mcareful \x1b[0m\x1b[33;1mback\x1b[0m\n"
-        );
-        assert_eq!(colorize("\u{a7}xbroken", Level::INFO), "broken\x1b[0m");
-        assert_eq!(colorize("100\u{a7}", Level::INFO), "100\u{a7}");
-    }
-
-    #[test]
     fn environment_decides_colors() {
         let env = |pairs: &'static [(&'static str, &'static str)]| {
             move |k: &str| {

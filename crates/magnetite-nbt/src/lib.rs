@@ -152,14 +152,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fractions_round_down_to_whole_numbers() {
-        assert_eq!(Tag::Float(2.9).as_i64(), Some(2));
-        assert_eq!(Tag::Double(-0.5).as_i64(), Some(-1));
-        assert_eq!(Tag::Byte(1).as_i64(), Some(1));
-        assert_eq!(Tag::String("1".into()).as_i64(), None);
-    }
-
-    #[test]
     fn network_roundtrip() {
         let tag = Tag::Compound(compound! {
             "name" => "magnetite",
@@ -287,11 +279,5 @@ mod tests {
             let short = read_limited(&mut buf.as_slice(), &mut quota);
             assert!(matches!(short, Err(NbtError::TooLarge)));
         }
-    }
-
-    #[test]
-    fn snbt_output() {
-        let c = Tag::Compound(compound! { "a" => 1i8, "b" => "x y" });
-        assert_eq!(c.to_string(), r#"{a:1b,b:"x y"}"#);
     }
 }

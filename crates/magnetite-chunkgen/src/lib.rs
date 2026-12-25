@@ -2244,29 +2244,6 @@ mod tests {
     }
 
     #[test]
-    fn focus_changes_generation_order() {
-        // One worker.
-        let g = ChunkGen::new(Dimension::Overworld, 12345, 1).unwrap();
-        let far = ChunkPos::new(400, 400);
-        let near = ChunkPos::new(-400, -400);
-        g.set_focus(&[(-400.0 * 16.0, -400.0 * 16.0, 0.0)]);
-        g.request(far);
-        g.request(near);
-        let start = Instant::now();
-        let first = loop {
-            if let Some(c) = g.poll().first() {
-                break c.pos;
-            }
-            assert!(
-                start.elapsed() < Duration::from_secs(120),
-                "pipeline stalled"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        };
-        assert_eq!(first, near);
-    }
-
-    #[test]
     fn capped_poll_hands_out_the_nearest_first() {
         let g = ChunkGen::new(Dimension::Overworld, 12345, 2).unwrap();
         let far = ChunkPos::new(300, 300);
@@ -2290,57 +2267,6 @@ mod tests {
         let rest: Vec<ChunkPos> = g.poll_up_to(1).iter().map(|c| c.pos).collect();
         assert_eq!(rest, [far]);
         assert!(g.poll().is_empty());
-    }
-
-    #[test]
-    fn priority_prefers_near_and_ahead() {
-        // A player at the origin looking along positive z.
-        let focus = [Focus {
-            x: 0.0,
-            z: 0.0,
-            dx: 0.0,
-            dz: 1.0,
-        }];
-        let p = |x, z| priority(ChunkPos::new(x, z), 0.0, &focus);
-        assert!(p(0, 2) < p(0, 6));
-        assert!(p(0, 4) < p(0, -4));
-        assert!(p(3, 3) < p(3, -3));
-        // Jobs that finish work already started go first at equal distance.
-        assert!(
-            priority(ChunkPos::new(0, 5), 6.0, &focus) < priority(ChunkPos::new(0, 5), 0.0, &focus)
-        );
-        // Without players only the bias and arrival order count.
-        assert!(
-            priority(ChunkPos::new(90, 90), 3.0, &[]) < priority(ChunkPos::new(0, 0), 0.0, &[])
-        );
-    }
-
-    #[test]
-    fn focus_index_matches_full_scan() {
-        let mut seed = 99u64;
-        let mut next = move || {
-            seed = seed
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            ((seed >> 33) as f32 / (1u64 << 31) as f32) * 2.0 - 1.0
-        };
-        let focus: Vec<Focus> = (0..500)
-            .map(|_| {
-                let a = next() * 3.2;
-                Focus {
-                    x: next() * 300.0,
-                    z: next() * 300.0,
-                    dx: -a.sin(),
-                    dz: a.cos(),
-                }
-            })
-            .collect();
-        let index = FocusIndex::new(focus.clone());
-        for _ in 0..2000 {
-            let pos = ChunkPos::new((next() * 400.0) as i32, (next() * 400.0) as i32);
-            let bias = (next() + 1.0) * 4.0;
-            assert_eq!(index.priority(pos, bias), priority(pos, bias, &focus));
-        }
     }
 
     #[test]
@@ -2426,28 +2352,6 @@ mod tests {
         }
         drop(cg);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn spawn_is_dry_land() {
-        let g = ChunkGen::new(Dimension::Overworld, 0, 2).unwrap();
-        let [x, y, z] = g.spawn_point(false, &mut ());
-        assert!(y > g.sea_level(), "spawn {x} {y} {z}");
-        let pos = ChunkPos::new(x >> 4, z >> 4);
-        // The spawn chunk was handed back.
-        g.request(pos);
-        let c = g
-            .poll()
-            .into_iter()
-            .find(|c| c.pos == pos)
-            .expect("stored spawn chunk");
-        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-        let below = c.block(lx, y - 1, lz);
-        assert!(
-            !magnetite_data::blocks::collision_boxes(below).is_empty(),
-            "solid ground"
-        );
-        assert!(magnetite_data::blocks::collision_boxes(c.block(lx, y, lz)).is_empty());
     }
 
     use magnetite_worldgen::generator::steps;

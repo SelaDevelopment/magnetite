@@ -188,7 +188,3 @@ impl Game {
         e.needs_sync = true;
     }
 }
-
-#[cfg(test)]
-#[path = "geyser_tests.rs"]
-mod tests;

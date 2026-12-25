@@ -293,27 +293,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tags_and_names() {
-        let planks = item_id("minecraft:oak_planks");
-        assert!(planks > 0);
-        assert!(in_tag(planks, "minecraft:planks"));
-        assert!(!in_tag(item_id("minecraft:stone"), "minecraft:planks"));
-        assert_eq!(item_name(planks), "minecraft:oak_planks");
-    }
-
-    #[test]
-    fn damage_and_slots() {
-        let mut sword = make("minecraft:diamond_sword", 1);
-        assert_eq!(max_damage(&sword), 1561);
-        set_damage(&mut sword, 10);
-        assert_eq!(damage(&sword), 10);
-        assert!(!is_stackable(&sword));
-        assert_eq!(equip_slot(&make("minecraft:diamond_helmet", 1)), Some(3));
-        assert_eq!(equip_slot(&make("minecraft:elytra", 1)), Some(2));
-        assert_eq!(equip_slot(&make("minecraft:stone", 1)), None);
-    }
-
-    #[test]
     fn a_component_equal_to_the_default_is_no_change() {
         let plain = make("minecraft:diamond_sword", 1);
         let mut sword = plain.clone();

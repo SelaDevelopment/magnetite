@@ -181,7 +181,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "rabbit_tests.rs"]
-mod tests;

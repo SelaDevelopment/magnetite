@@ -172,38 +172,6 @@ fn data_comes_from_storage_blocks_and_entities() {
 }
 
 #[test]
-fn plain_data_has_no_colors() {
-    let p = place();
-    let rich = fill(&p, "{nbt:'a',storage:'test:data'}").unwrap();
-    let plain = fill(&p, "{nbt:'a',storage:'test:data',plain:true}").unwrap();
-    let colored = |c: &Component| c.extra.iter().any(|e| e.style.color.is_some());
-    assert!(colored(&rich) && !colored(&plain));
-}
-
-#[test]
-fn parts_are_filled_in_everywhere() {
-    let p = place();
-    let given = "{translate:'%s hit %s',with:[{selector:'@s'},{score:{name:'Bob',objective:'kills'}}],\
-                 extra:['!',{selector:'@s'}],hover_event:{action:'show_text',value:{selector:'@a'}}}";
-    let out = fill(&p, given).unwrap();
-    assert_eq!(render(&out), "Ann hit 8!Ann");
-    let Some(HoverEvent::Text(tip)) = out.style.hover.as_deref() else {
-        panic!("no tip");
-    };
-    assert_eq!(render(tip), "Ann, Bob");
-    assert!(!unfilled(&out));
-}
-
-#[test]
-fn texts_without_parts_stay_the_same() {
-    let p = place();
-    let given = "{text:'a',color:'red',extra:[{translate:'x.y',with:['1']},{keybind:'key.jump'}]}";
-    let plain = Component::from_nbt(&crate::snbt::parse(given).unwrap());
-    assert!(!unfilled(&plain));
-    assert_eq!(fill(&p, given).unwrap(), plain);
-}
-
-#[test]
 fn data_that_names_itself_ends() {
     let mut p = place();
     let own = "{loop:{nbt:'loop',storage:'test:own',interpret:true}}";

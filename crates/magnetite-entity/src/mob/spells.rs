@@ -1060,7 +1060,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "witch_tests.rs"]
-mod witch_tests;

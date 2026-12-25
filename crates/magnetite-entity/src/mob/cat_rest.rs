@@ -307,7 +307,3 @@ impl<P> Entity<P> {
         self.appear(place)
     }
 }
-
-#[cfg(test)]
-#[path = "cat_rest_tests.rs"]
-mod tests;

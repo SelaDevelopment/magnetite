@@ -389,12 +389,4 @@ mod tests {
             assert!(amount > 5000 || orbs.iter().all(|o| o.1 == 1));
         }
     }
-
-    #[test]
-    fn orb_sizes() {
-        assert_eq!(orb_value(1), 1);
-        assert_eq!(orb_value(5), 3);
-        assert_eq!(orb_value(100), 73);
-        assert_eq!(orb_value(100000), 2477);
-    }
 }

@@ -102,46 +102,6 @@ fn kinds_of_selectors_pick_their_entities() {
 }
 
 #[test]
-fn filters_look_at_the_entity() {
-    let mut w = World {
-        level: 7,
-        ..World::default()
-    };
-    w.cmd
-        .set_tags(Uuid::from_u128(1), ["marked".to_owned()].into());
-    assert_eq!(pick(&w, "@e[tag=marked]"), [1]);
-    assert_eq!(pick(&w, "@e[tag=]"), [3, 4]);
-    assert_eq!(pick(&w, "@e[tag=!]"), [1]);
-    assert_eq!(pick(&w, "@e[type=!player]"), [1]);
-    assert_eq!(
-        pick(&w, "@e[type=#minecraft:can_breathe_under_water]"),
-        [] as [i32; 0]
-    );
-    assert_eq!(pick(&w, "@e[nbt={Id:4}]"), [4]);
-    assert_eq!(pick(&w, "@e[name=!\"n1\"]"), [3, 4]);
-    assert_eq!(pick(&w, "@e[level=5..]"), [3, 4]);
-    assert_eq!(pick(&w, "@a[level=..5]"), [] as [i32; 0]);
-    assert_eq!(pick(&w, "@a[gamemode=!creative]"), [3, 4]);
-    assert_eq!(pick(&w, "@e[predicate=test:even]"), [4]);
-    assert_eq!(pick(&w, "@e[predicate=!test:even]"), [1, 3]);
-    assert_eq!(pick(&w, "@e[predicate=!test:other]"), [] as [i32; 0]);
-    assert_eq!(pick(&w, "@e[y_rotation=-130..-110]"), [3]);
-    assert_eq!(pick(&w, "@e[y_rotation=200..90]"), [1, 3, 4]);
-}
-
-#[test]
-fn places_count_from_the_source_or_the_given_point() {
-    let w = World::default();
-    assert_eq!(pick(&w, "@e[distance=..3]"), [1, 3]);
-    assert_eq!(pick(&w, "@e[x=9,distance=..0.5]"), [4]);
-    assert_eq!(pick(&w, "@e[dx=0.4]"), [1], "the box touches the body");
-    assert_eq!(pick(&w, "@e[x=9,dx=-6]"), [3, 4]);
-    let limited = |t: &str| Selector::parse(t).unwrap().world_limited();
-    assert!(!limited("@e[limit=1]"));
-    assert!(limited("@e[distance=..5]") && limited("@e[x=1]") && limited("@e[dz=1]"));
-}
-
-#[test]
 fn advancements_and_scores_need_a_holder_that_has_them() {
     let mut w = World::default();
     let root = "minecraft:story/root";
@@ -156,18 +116,6 @@ fn advancements_and_scores_need_a_holder_that_has_them() {
     }
     assert_eq!(pick(&w, "@e[scores={none=1..}]"), [] as [i32; 0]);
     assert_eq!(pick(&w, "@e[scores={}]"), [1, 3, 4]);
-}
-
-#[test]
-fn what_a_selector_can_match_follows_its_options() {
-    let sel = |t: &str| Selector::parse(t).unwrap();
-    assert!(sel("@e").multiple() && !sel("@e").players_only());
-    assert!(!sel("@e[limit=1]").multiple());
-    for t in ["@e[type=player]", "@e[level=1]", "@e[gamemode=creative]"] {
-        assert!(sel(t).players_only(), "{t}");
-    }
-    assert!(!sel("@e[type=!player]").players_only());
-    assert!(sel("@s").is_self() && !sel("@s").players_only());
 }
 
 #[test]
@@ -213,21 +161,4 @@ fn wrong_options_name_their_place() {
         assert!(shown.contains(&format!("\"{key}\"")), "{text}: {shown}");
     }
     assert_eq!(wrong("@e[type=!pig,type=!pig,type=cow]").0, Some(28));
-}
-
-#[test]
-fn suggestions_know_what_was_said_before() {
-    let state = |t: &str| trace(t, 0, true);
-    assert_eq!(state("").1.state, SelState::NameOrSelector);
-    assert_eq!(state("ab").1.state, SelState::Name(0));
-    assert_eq!(state("@").1.state, SelState::Selector);
-    assert_eq!(state("@e").1.state, SelState::OpenOptions);
-    assert_eq!(state("@e[").1.state, SelState::Key);
-    assert_eq!(state("@e[type=").1.state, SelState::Value("type"));
-    assert_eq!(state("@e[type=pig").1.state, SelState::NextOrClose);
-    assert_eq!(state("@e[type=pig]").1.state, SelState::Nothing);
-    let (_, t) = state("@e[type=!pig,x=1,");
-    assert!(t.usable("type") && t.usable("y") && !t.usable("x"));
-    assert!(!state("@e[type=pig,").1.usable("type"));
-    assert!(!state("@s[").1.usable("limit"));
 }

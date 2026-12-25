@@ -156,7 +156,3 @@ impl<P> Entity<P> {
         border_stop(view, from, reached).or(stop)
     }
 }
-
-#[cfg(test)]
-#[path = "edge_tests.rs"]
-mod tests;

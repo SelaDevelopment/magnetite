@@ -103,13 +103,6 @@ impl TestLevel {
         }
     }
 
-    /// Sets a block like the setblock command.
-    pub fn put_raw(&mut self, pos: Pos, name: &str, props: &[(&str, &str)]) {
-        let info = magnetite_data::blocks::by_name(name).expect("block");
-        let state = info.state_with(props).expect("state");
-        crate::command_set_block(self, pos, state, false);
-    }
-
     /// Places a block by name with properties through the vanilla set block.
     pub fn put(&mut self, pos: Pos, name: &str, props: &[(&str, &str)]) -> u32 {
         let info = magnetite_data::blocks::by_name(name).expect("block");

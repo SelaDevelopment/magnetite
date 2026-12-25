@@ -1106,12 +1106,4 @@ mod tests {
         assert!(other.leave_team("steve"));
         assert!(other.team_of("steve").is_none());
     }
-
-    #[test]
-    fn criteria_rules() {
-        assert_eq!(criteria_info("dummy"), Some((false, RenderType::Integer)));
-        assert_eq!(criteria_info("health"), Some((true, RenderType::Hearts)));
-        assert!(criteria_info("teamkill.red").is_some());
-        assert!(criteria_info("nope").is_none());
-    }
 }

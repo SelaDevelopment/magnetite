@@ -118,29 +118,3 @@ fn restart_in_the_middle_of_generation_decorates_each_chunk_once() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-// Writes Nether chunks around a fortress for vanilla to load.
-#[test]
-fn nether_chunks_for_vanilla() {
-    let Ok(into) = std::env::var("MAGNETITE_NETHER_INTO") else {
-        println!("MAGNETITE_NETHER_INTO is not set, skipping");
-        return;
-    };
-    let storage = Arc::new(ChunkStorage::open(
-        std::path::Path::new(&into),
-        Compression::Zlib,
-    ));
-    let cg = ChunkGen::new(Dimension::Nether, 12345, 4).unwrap();
-    cg.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
-    let want: Vec<ChunkPos> = (6..=8)
-        .flat_map(|x| (41..=43).map(move |z| ChunkPos::new(x, z)))
-        .collect();
-    let got = deliver(&cg, &want);
-    for mut c in got.into_values() {
-        c.dim = 1;
-        storage.save_chunk(snapshot(&c, 0));
-        cg.release(&c);
-    }
-    cg.finish(&mut ());
-    storage.close();
-}

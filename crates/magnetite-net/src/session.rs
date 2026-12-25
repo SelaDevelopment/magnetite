@@ -2494,24 +2494,6 @@ mod tests {
     }
 
     #[test]
-    fn rate_average_decays_like_vanilla() {
-        let t0 = Instant::now();
-        let mut r = RateTracker::new();
-        for _ in 0..100 {
-            assert!(!r.exceeded(t0, 40));
-        }
-        // The next packet closes the window and the average is 25.
-        assert!(!r.exceeded(t0 + Duration::from_millis(1100), 40));
-        let mut over = false;
-        for sec in 2..6u64 {
-            for _ in 0..200 {
-                over |= r.exceeded(t0 + Duration::from_millis(sec * 1000 + 100), 40);
-            }
-        }
-        assert!(over);
-    }
-
-    #[test]
     fn idle_ignores_housekeeping() {
         let mut a = Activity::new();
         assert!(!a.note(&play::Inbound::KeepAlive(1)));

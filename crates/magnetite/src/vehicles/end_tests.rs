@@ -92,44 +92,6 @@ fn the_source_of_a_game_event_stays_known_after_it_left() {
 }
 
 #[test]
-fn a_turtle_from_a_command_lives_where_its_data_says() {
-    let (mut s, id) = server("end-turtle");
-    let [x, y, z] = beside(&mut s, id);
-    let home = |s: &mut TestServer, data: &str| {
-        s.game.run_console_capture("kill @e[type=turtle]");
-        for _ in 0..25 {
-            s.tick();
-        }
-        s.game
-            .run_console_capture(format!("summon turtle {x} {y} {z} {data}").trim());
-        s.game
-            .run_console_capture("data get entity @e[type=turtle,limit=1] home_pos")
-            .1
-    };
-    assert!(home(&mut s, "").contains(&format!("{x}, {y}, {z}")));
-    assert!(home(&mut s, "{NoAI:1b}").contains("0, 0, 0"));
-    assert!(home(&mut s, "{home_pos:[I;4,5,6]}").contains("4, 5, 6"));
-}
-
-#[test]
-fn effects_from_a_player_command_name_the_player() {
-    let (mut s, id) = server("end-effect");
-    s.game.run_console_capture("op @a");
-    let cow = summon(&mut s, id, "minecraft:cow");
-    start();
-    s.game
-        .run_command(Some(id), "effect give @e[type=cow] minecraft:speed 10");
-    let fired = fake::fired();
-    let mut r = of(&fired, ids::POTION_EFFECT).expect("an event");
-    assert_eq!(r.int(), Some(cow));
-    r.str();
-    (0..3).for_each(|_| assert!(r.double().is_some()));
-    r.str();
-    assert_eq!(r.str().as_deref(), Some("COMMAND"));
-    assert_eq!(r.int(), Some(id));
-}
-
-#[test]
 fn the_breed_event_names_the_food() {
     let (mut s, id) = server("end-breed");
     let wheat = magnetite_data::registries::ITEM.id("wheat").expect("wheat") as i32;

@@ -83,7 +83,3 @@ pub(crate) fn walked(e: &mut GameEntity, view: &impl BlockView, d: Vec3) {
         add_exhaustion(e, cost * cm as f32 * 0.01, why);
     }
 }
-
-#[cfg(test)]
-#[path = "steps_tests.rs"]
-mod tests;

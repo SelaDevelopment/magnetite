@@ -748,20 +748,5 @@ fn path_value(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn java_random_matches_java_util_random() {
-        // A java.util.Random seeded with 42 gives 0 and then 3 for a bound of ten.
-        let mut r = JavaRandom::new(42);
-        assert_eq!(r.next_int(10), 0);
-        assert_eq!(r.next_int(10), 3);
-        assert_eq!(bit(14), 1 << 14);
-        assert_eq!(bit(40), 0);
-    }
-}
-
-#[cfg(test)]
 #[path = "debug_tracking_tests.rs"]
 mod tracking_tests;

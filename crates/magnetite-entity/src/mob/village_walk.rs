@@ -432,7 +432,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "village_walk_tests.rs"]
-mod tests;

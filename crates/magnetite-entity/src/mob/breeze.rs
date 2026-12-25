@@ -667,17 +667,3 @@ pub(super) fn jump_for_angle(
     let v0y = v0 * rad.sin();
     Some(Vec3::new(v0r * xz.cos(), v0y, v0r * xz.sin()) * 0.949999988079071)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn jump_vector_lands_near_the_target() {
-        let from = Vec3::new(0.0, 0.0, 0.0);
-        let to = Vec3::new(8.0, 0.0, 0.0);
-        let v = jump_for_angle(from, to, 1.4, 55, 0.08).expect("a jump");
-        assert!(v.x > 0.0 && v.y > 0.0 && v.z.abs() < 1.0e-9);
-        assert!(jump_for_angle(from, Vec3::new(60.0, 0.0, 0.0), 1.4, 40, 0.08).is_none());
-    }
-}

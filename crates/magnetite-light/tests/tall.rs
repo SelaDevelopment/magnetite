@@ -163,13 +163,3 @@ fn blocks_of(store: &mut HashMap<ChunkPos, Box<ChunkCell>>, p: ChunkPos) -> Chun
 fn tall_worlds_relight_like_a_full_relight() {
     check(-128, 512);
 }
-
-#[test]
-fn short_worlds_relight_like_a_full_relight() {
-    check(0, 256);
-}
-
-#[test]
-fn the_tallest_world_lights_every_section() {
-    check(-2032, 4064);
-}

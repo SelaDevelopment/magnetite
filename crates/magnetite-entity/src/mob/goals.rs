@@ -871,16 +871,6 @@ impl GoalSelector {
         found
     }
 
-    /// Lets a goat ram at once.
-    #[cfg(test)]
-    pub(super) fn ready_goat(&mut self) {
-        for g in &mut self.goals {
-            if let Kind::Goat(t) = &mut g.kind {
-                t.make_ready();
-            }
-        }
-    }
-
     /// Ticks before it rams or leaps again.
     pub(super) fn goat_pause(&self, what: Pause, age: u32) -> Option<i32> {
         self.goals.iter().find_map(|g| match &g.kind {
@@ -2226,10 +2216,6 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         }
     }
 }
-
-#[cfg(test)]
-#[path = "reach_tests.rs"]
-mod reach_tests;
 
 #[cfg(test)]
 #[path = "goals_api_tests.rs"]

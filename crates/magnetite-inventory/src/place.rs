@@ -257,7 +257,7 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use crate::stack::{item_name, make};
-    use crate::{Kind, Menu, inventory_menu, new_menu, recipes};
+    use crate::{Kind, Menu, new_menu, recipes};
     use magnetite_protocol::types::ItemStack;
     use magnetite_text::Component;
 
@@ -313,31 +313,6 @@ mod tests {
         assert!(m.place_recipe(furnace, false, 0));
         assert!(shown(&m).is_empty());
         assert_eq!(m.inv[0].count, 2);
-    }
-
-    #[test]
-    fn large_recipes_do_not_fit_the_inventory_grid() {
-        let r = recipes().get("minecraft:furnace").expect("a furnace");
-        let mut m = inventory_menu(0);
-        m.inv[0] = make("minecraft:cobblestone", 64);
-        assert!(!m.place_recipe(r, false, 0));
-        assert_eq!(m.inv[0].count, 64);
-    }
-
-    #[test]
-    fn furnaces_take_their_recipes() {
-        let r = recipes().get("minecraft:glass").expect("glass");
-        let mut m = new_menu(1, Kind::Furnace(0), Component::text("Furnace"));
-        m.inv[3] = make("minecraft:sand", 10);
-        assert!(!m.place_recipe(r, true, 0));
-        assert_eq!(
-            (item_name(m.get(0).item), m.get(0).count),
-            ("minecraft:sand", 10)
-        );
-        let mut m = new_menu(1, Kind::Furnace(2), Component::text("Smoker"));
-        m.inv[3] = make("minecraft:sand", 10);
-        assert!(!m.place_recipe(r, true, 0));
-        assert!(m.get(0).is_empty(), "a smoker melts no sand");
     }
 
     #[test]

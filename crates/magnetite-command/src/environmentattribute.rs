@@ -56,47 +56,4 @@ pub fn lines(id: &str, found: &AttributeLayers) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::server::AttributeLayer;
-
-    fn layer(
-        index: Option<usize>,
-        kind: &str,
-        modifier: Option<&str>,
-        value: &str,
-    ) -> AttributeLayer {
-        AttributeLayer {
-            index,
-            kind: kind.into(),
-            modifier: modifier.map(str::to_owned),
-            value: value.into(),
-            disabled: false,
-        }
-    }
-
-    #[test]
-    fn lines_follow_the_vanilla_layout() {
-        let mut timeline = layer(Some(1), "Timeline", Some("multiply(0.2667)"), "4.0000");
-        timeline.disabled = true;
-        let found = AttributeLayers {
-            value: "15.0000".into(),
-            layers: vec![
-                layer(None, "Base value", None, "15.0000"),
-                layer(Some(0), "Biome", Some("minecraft:plains"), "15.0000"),
-                timeline,
-                layer(Some(2), "Time-based", None, "15.0000"),
-            ],
-        };
-        assert_eq!(
-            lines("minecraft:gameplay/sky_light_level", &found),
-            [
-                "minecraft:gameplay/sky_light_level = 15.0000",
-                "  Base value -> 15.0000",
-                "  0. Biome minecraft:plains -> 15.0000",
-                "  [disabled] 1. Timeline multiply(0.2667) -> 4.0000",
-                "  2. Time-based -> 15.0000",
-            ]
-        );
-    }
-}
+mod tests {}

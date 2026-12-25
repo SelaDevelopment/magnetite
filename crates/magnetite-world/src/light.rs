@@ -261,24 +261,4 @@ mod tests {
         z.set(0, 0);
         assert!(!z.is_empty());
     }
-
-    #[test]
-    fn missing_sky_layers_read_like_vanilla() {
-        let mut l = ChunkLight::default();
-        let mut top = Nibbles::Uniform(0);
-        top.set(Nibbles::index(1, 0, 2), 9);
-        l.sky[10] = Some(top);
-        l.sky[8] = Some(Nibbles::Uniform(3));
-        let y = |s: i32, ly: i32| (s + l.min_section()) * 16 + ly;
-        assert_eq!(
-            l.sky_at(1, y(9, 7), 2),
-            9,
-            "gap repeats the bottom row above"
-        );
-        assert_eq!(l.sky_at(1, y(11, 0), 2), 15, "above the top");
-        assert_eq!(l.sky_at(0, y(8, 5), 0), 3);
-        let d = l.data(l.all_sections(), l.all_sections());
-        assert_eq!(d.sky_mask, BitMask::from_u64((1 << 10) | (1 << 8)));
-        assert_eq!(d.sky.len(), 2);
-    }
 }

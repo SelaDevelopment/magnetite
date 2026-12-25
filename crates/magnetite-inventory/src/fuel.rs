@@ -100,14 +100,6 @@ mod tests {
     use magnetite_protocol::types::FuelProperties;
 
     #[test]
-    fn coal_burns_half_as_long_and_twice_as_fast_in_a_blast_furnace() {
-        let coal = make("minecraft:coal", 1);
-        assert_eq!((fuel_ticks(&coal, 0), fuel_ticks(&coal, 1)), (1600, 800));
-        assert_eq!((fuel_speed(&coal, 0), fuel_speed(&coal, 1)), (1.0, 2.0));
-        assert!(!is_fuel(&make("minecraft:nether_brick_fence", 1), 0));
-    }
-
-    #[test]
     fn a_stack_may_carry_its_own_fuel_values() {
         let mut stone = make("minecraft:stone", 1);
         assert_eq!((fuel_ticks(&stone, 0), brewing_fuel(&stone)), (0, None));

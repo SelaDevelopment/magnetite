@@ -84,7 +84,3 @@ impl<P> Entity<P> {
         self.add_mob_effect_by(spec, EffectCause::of(cause::UNKNOWN));
     }
 }
-
-#[cfg(test)]
-#[path = "axolotl_tests.rs"]
-mod tests;

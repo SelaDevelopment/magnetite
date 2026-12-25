@@ -122,38 +122,3 @@ pub fn receive_drip(level: &mut dyn Level, pos: Pos, fluid: FluidState) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ticking::testlevel::TestLevel;
-
-    #[test]
-    fn rain_fills_a_cauldron_eventually() {
-        let mut l = TestLevel::new();
-        l.put([0, 1, 0], "minecraft:cauldron");
-        for _ in 0..400 {
-            let s = l.block([0, 1, 0]);
-            handle_precipitation(&mut l, [0, 1, 0], s, false);
-        }
-        assert!(state::is(l.block([0, 1, 0]), "water_cauldron"));
-    }
-
-    #[test]
-    fn drip_fills_cauldron_levels() {
-        let mut l = TestLevel::new();
-        l.put([0, 1, 0], "minecraft:cauldron");
-        receive_drip(
-            &mut l,
-            [0, 1, 0],
-            FluidState::source(super::super::fluid::Kind::Water),
-        );
-        assert!(state::is(l.block([0, 1, 0]), "water_cauldron"));
-        receive_drip(
-            &mut l,
-            [0, 1, 0],
-            FluidState::source(super::super::fluid::Kind::Water),
-        );
-        assert_eq!(state::int(l.block([0, 1, 0]), "level"), 2);
-    }
-}

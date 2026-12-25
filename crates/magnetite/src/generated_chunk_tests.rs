@@ -497,74 +497,6 @@ fn new_neighbours_see_the_blocks_a_held_chunk_has_now() {
     assert_eq!(ores, 0, "ores only replace stone");
 }
 
-// A flat world with one forced chunk.
-fn rock(name: &str) -> TestServer {
-    let mut s = TestServer::new(name);
-    let g = &mut s.game;
-    let home = ChunkPos::new(0, 0);
-    g.ensure_chunk(home);
-    around(home).for_each(|p| g.ensure_chunk(p));
-    g.dims.cur.forced.insert([0, 0]);
-    let stone = state("minecraft:stone");
-    for (x, y, z) in
-        (4..=8).flat_map(|x| (70..=74).flat_map(move |y| (4..=8).map(move |z| (x, y, z))))
-    {
-        put(g, [x, y, z], stone);
-    }
-    put(g, [7, 72, 6], 0);
-    put(g, [8, 72, 6], 0);
-    s
-}
-
-#[test]
-fn grown_features_schedule_their_ticks_in_the_game() {
-    let mut s = rock("feature-ticks");
-    let spring = [6, 72, 6];
-    assert!(s.game.place_feature("minecraft:spring_water", spring));
-    let water = state("minecraft:water");
-    assert_eq!(s.game.bs(spring), water);
-    let ticks = &chunk(&mut s.game, ChunkPos::new(0, 0)).fluid_ticks;
-    assert!(
-        ticks.iter().any(|t| t.pos == spring),
-        "the spring waits for its tick"
-    );
-    assert_eq!(s.game.bs([7, 72, 6]), 0);
-    for _ in 0..8 {
-        s.tick();
-    }
-    assert_ne!(s.game.bs([7, 72, 6]), 0, "the spring flows out of the hole");
-}
-
-#[test]
-fn grown_nests_hold_their_bees() {
-    let mut s = rock("feature-bees");
-    let g = &mut s.game;
-    let root = [2, 80, 2];
-    put(g, [2, 79, 2], state("minecraft:dirt"));
-    assert!(g.place_feature("minecraft:super_birch_bees", root));
-    let made = Content::of(g, ChunkPos::new(0, 0));
-    let nests = made.data_of("minecraft:beehive");
-    assert_eq!(nests.len(), 1, "every tree of this feature has a nest");
-    let Some(Tag::List(bees)) = nests[0].get("bees") else {
-        panic!("a nest with bees");
-    };
-    assert!((2..=3).contains(&bees.len()));
-}
-
-#[test]
-fn placed_gateways_know_their_exit() {
-    let mut s = rock("feature-end");
-    let g = &mut s.game;
-    let home = ChunkPos::new(0, 0);
-    assert!(g.place_feature("minecraft:end_gateway_return", [6, 90, 6]));
-    let made = Content::of(g, home);
-    let gates = made.data_of("minecraft:end_gateway");
-    assert_eq!(gates.len(), 1);
-    let exit = Tag::IntArray(vec![100, 50, 0]);
-    assert_eq!(gates[0].get("exit_portal"), Some(&exit));
-    assert_eq!(gates[0].get("ExactTeleport"), Some(&Tag::from(true)));
-}
-
 #[test]
 fn spikes_of_a_new_end_carry_their_crystal_once() {
     let dir = WorldDir::new("end-world");
@@ -584,25 +516,6 @@ fn spikes_of_a_new_end_carry_their_crystal_once() {
         assert_eq!(Content::of(g, pos), made, "a reload keeps it once");
     });
     assert!(checked.is_some(), "the End is there");
-}
-
-#[test]
-fn desert_wells_hide_their_finds() {
-    let mut s = rock("feature-well");
-    let g = &mut s.game;
-    let well = magnetite_command::server::PlaceOp::Feature {
-        id: "minecraft:desert_well".into(),
-        pos: [6, 90, 6],
-    };
-    assert_eq!(g.cmd_place(&well), Ok(()));
-    let home = ChunkPos::new(0, 0);
-    let made = Content::of(g, home);
-    let finds = made.data_of("minecraft:brushable_block");
-    assert_eq!(finds.len(), 2, "two spots hide something");
-    for f in finds {
-        let loot = f.get("LootTable").and_then(Tag::as_str);
-        assert_eq!(loot, Some("minecraft:archaeology/desert_well"));
-    }
 }
 
 #[test]

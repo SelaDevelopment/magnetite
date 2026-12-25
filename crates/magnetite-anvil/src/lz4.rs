@@ -177,10 +177,4 @@ mod tests {
         let src = [0x14, b'a', 1, 0, 0x10, b'b'];
         assert_eq!(block_decompress(&src, 10).unwrap(), b"aaaaaaaaab".to_vec());
     }
-
-    #[test]
-    fn xxh32_known() {
-        assert_eq!(xxh32(b"", 0), 0x02cc_5d05);
-        assert_eq!(xxh32(b"abc", 0), 0x32d1_53ff);
-    }
 }

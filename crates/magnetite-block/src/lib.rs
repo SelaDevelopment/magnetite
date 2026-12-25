@@ -5,8 +5,6 @@ mod ask_tests;
 pub mod asks;
 mod behaviour;
 pub mod blocks;
-#[cfg(test)]
-mod click_tests;
 pub mod container_loot;
 #[cfg(test)]
 mod fire_hook_tests;

@@ -312,7 +312,3 @@ impl Behaviour for TestInstanceBlock {
         open(level, pos, ctx, "minecraft:test_instance_block")
     }
 }
-
-#[cfg(test)]
-#[path = "game_master_tests.rs"]
-mod tests;

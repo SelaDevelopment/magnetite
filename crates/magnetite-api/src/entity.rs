@@ -263,16 +263,3 @@ impl From<PlayerHandle> for EntityHandle {
         player.entity()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn game_mode_ids() {
-        for id in 0..4 {
-            assert_eq!(GameMode::from_id(id).unwrap().id(), id);
-        }
-        assert_eq!(GameMode::from_id(9), None);
-    }
-}

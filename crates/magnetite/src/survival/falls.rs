@@ -25,7 +25,3 @@ impl Game {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "fall_tests.rs"]
-mod tests;

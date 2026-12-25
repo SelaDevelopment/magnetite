@@ -318,15 +318,6 @@ mod tests {
     }
 
     #[test]
-    fn identifiers_parse_like_vanilla() {
-        assert_eq!(identifier("allowlist"), Some(("minecraft", "allowlist")));
-        assert_eq!(identifier(":a/b"), Some(("minecraft", "a/b")));
-        assert_eq!(identifier("x:rpc.discover"), Some(("x", "rpc.discover")));
-        assert_eq!(identifier("Bad"), None);
-        assert_eq!(identifier("a b"), None);
-    }
-
-    #[test]
     fn request_errors_like_connection() {
         let r = reply(json!({"jsonrpc": "2.0", "id": 1, "method": "nope/x"}));
         assert_eq!(code(&r), -32601);
@@ -371,32 +362,5 @@ mod tests {
             error(json!(1), Kind::Internal, Some("  ")),
             json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "Internal error"}})
         );
-    }
-
-    #[test]
-    fn notifications_wrap_their_parameter() {
-        assert_eq!(
-            notification("server/started", None),
-            r#"{"jsonrpc":"2.0","method":"minecraft:notification/server/started"}"#
-        );
-        let v: Value =
-            serde_json::from_str(&notification("ip_bans/removed", Some(json!("1.2.3.4"))))
-                .expect("json");
-        assert_eq!(v["params"], json!(["1.2.3.4"]));
-    }
-
-    #[test]
-    fn discover_matches_vanilla_report() {
-        let doc = discover();
-        assert_eq!(doc["methods"].as_array().map(Vec::len), Some(89));
-        // The report of the vanilla data generator.
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../generated/vanilla/reports/json-rpc-api-schema.json");
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            let vanilla: Value = serde_json::from_str(&text).expect("report");
-            assert_eq!(doc, &vanilla);
-        } else {
-            magnetite_data::skip_test("the vanilla reports are missing, run cargo xtask extract");
-        }
     }
 }

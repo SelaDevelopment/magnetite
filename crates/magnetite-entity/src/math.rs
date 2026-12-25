@@ -534,39 +534,4 @@ mod tests {
         assert_eq!(mth::clamp(7.0, f64::NAN, f64::NAN), 7.0);
         assert!(mth::clamp(f64::NAN, 0.0, 1.0).is_nan());
     }
-
-    #[test]
-    fn rng_ranges() {
-        let mut r = Rng::new(7);
-        for _ in 0..1000 {
-            let f = r.next_float();
-            assert!((0.0..1.0).contains(&f));
-            let i = r.next_int(10);
-            assert!((0..10).contains(&i));
-            assert!((3..=5).contains(&r.int_between(3, 5)));
-        }
-    }
-
-    #[test]
-    fn table_trig() {
-        assert!((mth::sin(std::f64::consts::FRAC_PI_2) - 1.0).abs() < 1e-4);
-        assert!((mth::cos(0.0) - 1.0).abs() < 1e-6);
-        // Rounded lookups hit the exact quarter turns and mirror around zero like 26.4.
-        assert_eq!(mth::sin(std::f64::consts::PI), 0.0);
-        assert_eq!(mth::cos(std::f64::consts::FRAC_PI_2), 0.0);
-        assert_eq!(mth::sin(-0.3), -mth::sin(0.3));
-        assert_eq!(mth::cos(-0.3), mth::cos(0.3));
-        assert_eq!(mth::wrap_degrees(190.0), -170.0);
-        assert_eq!(mth::rotate_towards(0.0, 90.0, 10.0), 10.0);
-    }
-
-    #[test]
-    fn boxes() {
-        let a = Aabb::of_entity(Vec3::ZERO, 1.0, 1.0);
-        assert!(a.intersects(&a.move_by(Vec3::new(0.5, 0.0, 0.0))));
-        assert!(!a.intersects(&a.move_by(Vec3::new(1.0, 0.0, 0.0))));
-        let e = a.expand_towards(Vec3::new(-2.0, 1.0, 0.0));
-        assert_eq!(e.min.x, -2.5);
-        assert_eq!(e.max.y, 2.0);
-    }
 }

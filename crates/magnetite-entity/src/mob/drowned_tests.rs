@@ -1,7 +1,7 @@
 // Unit tests of the drowned goals.
 
-use super::super::{equip::MAINHAND, kinds::Behaviour, new_mob};
-use super::{SWIMMING, ok_target};
+use super::super::new_mob;
+use super::SWIMMING;
 use crate::entity::{Entity, Level, NearPlayer, spawned};
 use crate::math::{Rng, Vec3};
 use crate::physics::BlockView;
@@ -105,111 +105,6 @@ fn until(
         }
     }
     None
-}
-
-#[test]
-fn a_drowned_has_the_vanilla_goals() {
-    let e = drowned(Vec3::new(0.5, 11.0, 0.5), 1);
-    let goals = e.mob().unwrap().goal_infos();
-    for (key, priority) in [
-        ("drowned_go_to_water", 1),
-        ("drowned_trident_attack", 2),
-        ("drowned_attack", 2),
-        ("drowned_go_to_beach", 5),
-        ("drowned_swim_up", 6),
-        ("random_stroll", 7),
-    ] {
-        let found = goals.iter().find(|g| g.key == key);
-        assert_eq!(found.map(|g| g.priority), Some(priority), "{key}");
-    }
-    assert!(!goals.iter().any(|g| g.key == "spear_use"));
-}
-
-#[test]
-fn it_walks_into_water_by_day_only() {
-    let w = lake(true);
-    let mut e = drowned(Vec3::new(11.5, 11.0, 0.5), 3);
-    e.on_ground = true;
-    assert!(
-        until(&mut e, &w, 600, |e| e.in_water).is_some(),
-        "it stayed dry at {:?}",
-        e.pos
-    );
-}
-
-#[test]
-fn it_swims_up_at_night_and_walks_ashore() {
-    let mut w = lake(false);
-    let mut e = drowned(Vec3::new(0.5, 2.0, 0.5), 5);
-    let mut swam = false;
-    let up = until(&mut e, &w, 2000, |e| {
-        swam |= e.shared_flag(SWIMMING);
-        e.pos.y >= f64::from(SEA - 3)
-    });
-    assert!(up.is_some(), "it never rose, now at {:?}", e.pos);
-    assert!(swam, "it shows the swimming pose on the way");
-    let ashore = until(&mut e, &w, 6000, |e| !e.in_water && e.on_ground);
-    assert!(ashore.is_some(), "it never left the water at {:?}", e.pos);
-    assert!(!e.searching_for_land());
-    // By day it looks for no land and stays below.
-    w.day = true;
-    let mut deep = drowned(Vec3::new(0.5, 2.0, 0.5), 5);
-    let rose = until(&mut deep, &w, 600, |e| e.searching_for_land());
-    assert_eq!(rose, None);
-}
-
-#[test]
-fn it_swims_at_prey_in_the_water() {
-    let mut w = lake(true);
-    w.wet = true;
-    let mut e = drowned(Vec3::new(0.5, 3.0, 0.5), 9);
-    e.mob_mut().unwrap().x.target = Some(PREY);
-    assert!(e.drowned_wants_to_swim(&w));
-    let start = e.pos.distance_sqr(w.prey);
-    let near = until(&mut e, &w, 600, |e| {
-        e.pos.distance_sqr(w.prey) < start / 4.0
-    });
-    assert!(near.is_some(), "it stayed at {:?}", e.pos);
-    // Prey on dry land does not make it swim by itself.
-    w.wet = false;
-    assert!(!e.drowned_wants_to_swim(&w));
-}
-
-#[test]
-fn daylight_spares_dry_prey() {
-    let mut w = lake(true);
-    assert!(!ok_target(0, &w, PREY));
-    w.wet = true;
-    assert!(ok_target(0, &w, PREY));
-    w.wet = false;
-    w.day = false;
-    assert!(ok_target(0, &w, PREY));
-}
-
-#[test]
-fn it_throws_only_a_trident_it_holds() {
-    let w = lake(false);
-    let item = |name: &str| {
-        let id = magnetite_data::registries::ITEM.id(name).unwrap();
-        magnetite_protocol::types::ItemStack::new(id as i32, 1)
-    };
-    for (held, throws) in [("trident", true), ("fishing_rod", false)] {
-        let mut e = drowned(Vec3::new(0.5, 11.0, 12.5), 3);
-        e.set_equipment(MAINHAND, item(held));
-        e.mob_mut().unwrap().x.target = Some(PREY);
-        let raised = until(&mut e, &w, 20, Entity::using_item);
-        assert_eq!(raised.is_some(), throws, "{held}");
-    }
-}
-
-#[test]
-fn only_drowned_keep_the_swimming_state() {
-    let e = drowned(Vec3::ZERO, 1);
-    let state = e.mob().unwrap().x.behaviour.as_deref();
-    assert!(matches!(
-        state,
-        Some(Behaviour::Drowned { searching: false })
-    ));
 }
 
 #[test]

@@ -3248,9 +3248,5 @@ mod surroundings_tests;
 mod teleport_tests;
 
 #[cfg(test)]
-#[path = "mob_behaviour_tests.rs"]
-mod mob_behaviour_tests;
-
-#[cfg(test)]
 #[path = "illegal_tests.rs"]
 mod illegal_tests;

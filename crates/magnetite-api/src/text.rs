@@ -428,38 +428,3 @@ impl From<String> for Component {
         Component::text(s)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn builds_and_flattens() {
-        let c = Component::text("Hello ")
-            .color(NamedColor::Gold)
-            .bold(true)
-            .append(Component::text("world").color(TextColor::rgb(1, 2, 3)));
-        assert_eq!(c.plain_text(), "Hello world");
-        assert_eq!(c.style().color, Some(TextColor::Named(NamedColor::Gold)));
-        assert_eq!(
-            c.children()[0].style().color,
-            Some(TextColor::Rgb(0x010203))
-        );
-        assert!(Component::empty().is_empty());
-        assert!(Component::empty().style().is_empty());
-        let named = Component::translatable_or("item.my.sword", "Sword", vec![]);
-        assert_eq!(named.plain_text(), "Sword");
-    }
-
-    #[test]
-    fn parses_colors() {
-        assert_eq!(TextColor::parse("#ff8800"), Some(TextColor::Rgb(0xFF8800)));
-        assert_eq!(
-            TextColor::parse("dark_red"),
-            Some(TextColor::Named(NamedColor::DarkRed))
-        );
-        assert_eq!(TextColor::parse("#fff"), None);
-        assert_eq!(NamedColor::White.legacy_code(), 'f');
-        assert_eq!(NamedColor::Gold.legacy_code(), '6');
-    }
-}

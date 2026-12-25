@@ -22,11 +22,21 @@ The workspace builds only after `cargo xtask extract`. On your machine a test pr
 | Kind | Where | Covers |
 |---|---|---|
 | Unit | Every crate | Codecs, NBT, text, positions, API data types |
-| Oracle | Protocol, worldgen, light, loot and random crates | Output compared with data extracted from the vanilla jar |
+| Oracle | Protocol, worldgen, light and loot | Output compared with data extracted from the vanilla jar |
 | Property | magnetite-lattice, proptest | Lease and phase invariants |
 | Concurrency | magnetite-entity, loom | Sequence locks |
 | JVM | magnetite crate | Starts the real Java bridge, each test in its own child process |
 | Java bridge | java/magnetite-bridge, Gradle | The bridge and the Bukkit implementation |
+
+## What gets a test
+
+- Saving and loading of worlds, players and settings
+- Logins, permissions, limits and broken input
+- Plugin events and API calls
+- Work that several threads share
+- The main game systems, with a basic test each
+
+Small game details, single fixed bugs and comparisons with older code get no test in the repository.
 
 ## Vanilla fixtures
 
@@ -34,7 +44,7 @@ The workspace builds only after `cargo xtask extract`. On your machine a test pr
 cargo xtask fixtures
 ```
 
-Writes every vanilla comparison file the oracle tests read into generated/oracle: world generation, light, loot, mob paths, random sequences, chunk packets, the codec fixtures and the round trip verdicts. Run it after `cargo xtask extract`, and again after a Minecraft update. The dumps run in three processes, `--jobs` changes that. Use fewer jobs when memory is short, as each process is a JVM of its own.
+Writes every vanilla comparison file the oracle tests read into generated/oracle: world generation, light, loot, mob paths, chunk packets, the codec fixtures and the round trip verdicts. Run it after `cargo xtask extract`, and again after a Minecraft update. The dumps run in three processes, `--jobs` changes that. Use fewer jobs when memory is short, as each process is a JVM of its own.
 
 ## Codec oracle
 
@@ -60,14 +70,6 @@ cargo xtask roundtrip
 4. Verdicts land in generated/oracle/main/result.json and cargo test reports any rejected sample.
 
 A new packet is done when its samples pass this check.
-
-## Live vanilla comparisons
-
-The ignored redstone timing test drives a real vanilla server. Point it at a vanilla server jar of the supported version. It skips when the variable is not set.
-
-```sh
-MAGNETITE_VANILLA_JAR=path/to/server.jar cargo test -p magnetite-block --lib matches_vanilla_tick_by_tick -- --ignored
-```
 
 ## Lattice property tests
 

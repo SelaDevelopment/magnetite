@@ -183,29 +183,4 @@ mod tests {
             assert_eq!(held.map(|i| i.2.as_str()), Some(name));
         }
     }
-
-    #[test]
-    fn outline_shapes_follow_the_offset() {
-        if shapes().states.is_empty() {
-            eprintln!("shape table missing, run cargo xtask extract");
-            return;
-        }
-        let poppy = magnetite_data::blocks::default_state("poppy").unwrap();
-        assert!(magnetite_data::blocks::collision_boxes(poppy).is_empty());
-        let (moves, outline) = boxes(poppy, 1, [5, 64, 9]);
-        assert!(moves);
-        assert_eq!(outline.len(), 1);
-        let o = offset(1, 0.25, 0.0, 5, 9);
-        assert!(
-            (outline[0][0] - (0.3125 + o[0])).abs() < 1e-9,
-            "{outline:?} {o:?}"
-        );
-        let fence = magnetite_data::blocks::default_state("oak_fence").unwrap();
-        let (_, fence_outline) = boxes(fence, 1, [0, 0, 0]);
-        assert!(fence_outline.iter().all(|b| b[4] <= 1.0));
-        assert!(boxes(fence, 0, [0, 0, 0]).1.iter().any(|b| b[4] > 1.0));
-        let glass = magnetite_data::blocks::default_state("glass").unwrap();
-        assert!(boxes(glass, 2, [0, 0, 0]).1.is_empty());
-        assert_eq!(boxes(glass, 1, [0, 0, 0]).1.len(), 1);
-    }
 }

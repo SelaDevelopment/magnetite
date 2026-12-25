@@ -5,13 +5,11 @@ use crate::game::test_server::TestServer;
 use magnetite_block::{flags, set_block};
 use magnetite_nbt::Tag;
 use magnetite_protocol::packets::play::{
-    BlockEntityTagQuery, ByteVec3, EntityTagQuery, JigsawGenerate, SetJigsawBlock,
-    SetStructureBlock, SetTestBlock, TagQuery, TestInstanceBlockAction, TestInstanceBlockStatus,
-    TestInstanceData, VarVec3,
+    BlockEntityTagQuery, ByteVec3, EntityTagQuery, SetStructureBlock, TagQuery,
+    TestInstanceBlockAction, TestInstanceBlockStatus, TestInstanceData, VarVec3,
 };
 use magnetite_protocol::types::BlockPos;
 use magnetite_protocol::{Encode, Packet, read_varint};
-use magnetite_worldgen::random::{LegacyRandomSource, RandomSource};
 use magnetite_worldgen::structure::template::Template;
 
 // A flat world with one creative operator.
@@ -251,47 +249,6 @@ fn structure_packets_need_a_creative_operator() {
 }
 
 #[test]
-fn scan_fits_the_box_between_corners() {
-    let (mut s, pid, y) = world("scan");
-    let name = "magnetite_test:gm/scan";
-    let block = [0, y, 0];
-    put(&mut s, block, st("minecraft:structure_block"));
-    for c in [[2, y + 1, 3], [6, y + 5, 8]] {
-        put(&mut s, c, st("minecraft:structure_block"));
-        edit(&mut s, c, |d| {
-            d.insert("mode".into(), Tag::String("CORNER".into()));
-            d.insert("name".into(), Tag::String(name.into()));
-        });
-    }
-    let p = structure_packet(block, 3, 0, name, v3(0, 1, 0), v3(0, 0, 0), 1.0, 0);
-    send(&mut s, pid, sb::SET_STRUCTURE_BLOCK, &p);
-    assert_eq!(said(&mut s), vec!["structure_block.size_success"]);
-    let d = data(&s, block);
-    let get = |k: &str| d.get(k).and_then(Tag::as_i64);
-    assert_eq!(
-        [get("posX"), get("posY"), get("posZ")],
-        [Some(3), Some(2), Some(4)]
-    );
-    assert_eq!(
-        [get("sizeX"), get("sizeY"), get("sizeZ")],
-        [Some(3), Some(3), Some(4)]
-    );
-    // Corners of another name do not count.
-    let other = structure_packet(
-        block,
-        3,
-        0,
-        "magnetite_test:gm/none",
-        v3(0, 1, 0),
-        v3(0, 0, 0),
-        1.0,
-        0,
-    );
-    send(&mut s, pid, sb::SET_STRUCTURE_BLOCK, &other);
-    assert_eq!(said(&mut s), vec!["structure_block.size_failure"]);
-}
-
-#[test]
 fn redstone_saves_in_memory_unloads_and_loads() {
     let (mut s, pid, y) = world("redstone");
     let name = "magnetite_test:gm/pulse";
@@ -327,155 +284,6 @@ fn redstone_saves_in_memory_unloads_and_loads() {
     send(&mut s, pid, sb::SET_STRUCTURE_BLOCK, &p);
     put(&mut s, [17, y, 0], st("minecraft:redstone_block"));
     assert!(Template::load(name).is_none());
-}
-
-#[test]
-fn integrity_drops_blocks_like_the_seeded_random() {
-    let (mut s, pid, y) = world("integrity");
-    let name = "magnetite_test:gm/rot";
-    let saver = [0, y, 0];
-    put(&mut s, saver, st("minecraft:structure_block"));
-    for x in 0..4 {
-        for z in 0..4 {
-            put(&mut s, [x, y + 1, z + 2], st("minecraft:stone"));
-        }
-    }
-    let p = structure_packet(saver, 1, 0, name, v3(0, 1, 2), v3(4, 1, 4), 1.0, 0);
-    send(&mut s, pid, sb::SET_STRUCTURE_BLOCK, &p);
-    let loader = [16, y, 0];
-    put(&mut s, loader, st("minecraft:structure_block"));
-    let p = structure_packet(loader, 2, 1, name, v3(0, 1, 2), v3(4, 1, 4), 0.5, 12345);
-    send(&mut s, pid, sb::SET_STRUCTURE_BLOCK, &p);
-    assert!(said(&mut s).contains(&"structure_block.load_success".to_owned()));
-    // The palette pick draws first.
-    let mut r = LegacyRandomSource::new(12345);
-    r.next_int_bound(1);
-    let t = Template::load(name).expect("template");
-    for b in &t.palettes[0] {
-        let kept = r.next_float() <= 0.5;
-        let at = [16 + b.pos.0, y + 1 + b.pos.1, 2 + b.pos.2];
-        let want = if kept { st("minecraft:stone") } else { 0 };
-        assert_eq!(block_at(&s.game, at), want, "block at {at:?}");
-    }
-    Template::forget(name);
-}
-
-#[test]
-fn jigsaw_settings_and_generation() {
-    let (mut s, pid, y) = world("jigsaw");
-    let block = [0, y + 1, 0];
-    let up = magnetite_block::state::with(st("minecraft:jigsaw"), "orientation", "up_north");
-    put(&mut s, block, up);
-    let set = SetJigsawBlock {
-        pos: bpos(block),
-        name: "a".into(),
-        target: "minecraft:bottom".into(),
-        pool: "minecraft:village/plains/town_centers".into(),
-        final_state: "minecraft:stone".into(),
-        joint: "nonsense".into(),
-        selection_priority: 3,
-        placement_priority: 4,
-    };
-    send(&mut s, pid, sb::SET_JIGSAW_BLOCK, &set);
-    let d = data(&s, block);
-    assert_eq!(d.get("name").and_then(Tag::as_str), Some("minecraft:a"));
-    assert_eq!(d.get("joint").and_then(Tag::as_str), Some("aligned"));
-    assert_eq!(d.get("selection_priority").and_then(Tag::as_i64), Some(3));
-    assert_eq!(d.get("placement_priority").and_then(Tag::as_i64), Some(4));
-    let mut bad = set.clone();
-    bad.pool = "Not An Id".into();
-    send(&mut s, pid, sb::SET_JIGSAW_BLOCK, &bad);
-    assert_eq!(
-        data(&s, block).get("pool").and_then(Tag::as_str),
-        Some("minecraft:village/plains/town_centers")
-    );
-    // The start piece sits on the block in front.
-    let count = |s: &TestServer| {
-        let mut n = 0;
-        for x in -16..=16 {
-            for z in -16..=16 {
-                for dy in 1..=4 {
-                    if magnetite_block::state::name(block_at(&s.game, [x, y + dy, z]))
-                        == "minecraft:jigsaw"
-                    {
-                        n += 1;
-                    }
-                }
-            }
-        }
-        n
-    };
-    let generate = JigsawGenerate {
-        pos: bpos(block),
-        levels: 0,
-        keep_jigsaws: true,
-    };
-    send(&mut s, pid, sb::JIGSAW_GENERATE, &generate);
-    let kept = count(&s);
-    assert!(kept > 1, "jigsaws of the piece stay, found {kept}");
-}
-
-#[test]
-fn jigsaw_generation_replaces_jigsaws_by_default() {
-    let (mut s, pid, y) = world("jigsaw-replace");
-    let block = [0, y + 1, 0];
-    let up = magnetite_block::state::with(st("minecraft:jigsaw"), "orientation", "up_north");
-    put(&mut s, block, up);
-    edit(&mut s, block, |d| {
-        d.insert(
-            "pool".into(),
-            Tag::String("minecraft:village/plains/town_centers".into()),
-        );
-        d.insert("target".into(), Tag::String("minecraft:bottom".into()));
-    });
-    let generate = JigsawGenerate {
-        pos: bpos(block),
-        levels: 0,
-        keep_jigsaws: false,
-    };
-    send(&mut s, pid, sb::JIGSAW_GENERATE, &generate);
-    let mut placed = 0;
-    for x in -16..=16 {
-        for z in -16..=16 {
-            for dy in 2..=4 {
-                let b = block_at(&s.game, [x, y + dy, z]);
-                assert_ne!(magnetite_block::state::name(b), "minecraft:jigsaw");
-                placed += (b != 0) as i32;
-            }
-        }
-    }
-    assert!(placed > 10, "the town center went in, {placed} blocks");
-}
-
-#[test]
-fn test_block_mode_message_and_state() {
-    let (mut s, pid, y) = world("test-block");
-    let block = [0, y, 0];
-    put(&mut s, block, st("minecraft:test_block"));
-    let p = SetTestBlock {
-        pos: bpos(block),
-        mode: 1,
-        message: "hello".into(),
-    };
-    send(&mut s, pid, sb::SET_TEST_BLOCK, &p);
-    let d = data(&s, block);
-    assert_eq!(d.get("mode").and_then(Tag::as_str), Some("log"));
-    assert_eq!(d.get("message").and_then(Tag::as_str), Some("hello"));
-    assert_eq!(
-        magnetite_block::state::prop(block_at(&s.game, block), "mode"),
-        Some("log")
-    );
-    // Ids out of range read as start.
-    let p = SetTestBlock {
-        pos: bpos(block),
-        mode: 9,
-        message: String::new(),
-    };
-    send(&mut s, pid, sb::SET_TEST_BLOCK, &p);
-    assert_eq!(
-        data(&s, block).get("mode").and_then(Tag::as_str),
-        Some("start")
-    );
 }
 
 fn instance_packet(

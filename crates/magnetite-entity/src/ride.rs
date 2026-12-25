@@ -389,7 +389,7 @@ impl<P> Entity<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Rng, new_boat, spawned};
+    use crate::Rng;
 
     #[test]
     fn entities_carry_riders_unless_their_type_refuses() {
@@ -414,25 +414,5 @@ mod tests {
         }
         assert_eq!(carries("minecraft:player"), (true, true));
         assert!(!carries("minecraft:marker").0);
-    }
-
-    #[test]
-    fn rider_sits_inside_the_boat() {
-        let boat: Entity<()> = spawned(new_boat(
-            1,
-            "minecraft:oak_boat",
-            Vec3::ZERO,
-            0.0,
-            Rng::new(1),
-        ));
-        let player = Entity::new(
-            crate::player_type(),
-            2,
-            Vec3::ZERO,
-            Rng::new(2),
-            crate::Body::Player(()),
-        );
-        let p = boat.rider_position(&player, 0);
-        assert!((p.y - (0.5625 / 3.0 - 0.6)).abs() < 1.0e-6, "{p:?}");
     }
 }

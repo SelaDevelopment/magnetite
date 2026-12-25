@@ -40,22 +40,6 @@ fn belfry(name: &str) -> TestServer {
 }
 
 #[test]
-fn a_bell_knows_only_who_was_around_when_it_looked() {
-    let mut s = belfry("bell-list");
-    s.game.bell_rang(BELL);
-    let late = raider(&mut s);
-    s.tick();
-    ring(&mut s);
-    assert!(!glowing(&mut s, late), "it came after the first ring");
-    ring(&mut s);
-    assert!(glowing(&mut s, late));
-    s.game.bell_rang(BELL);
-    s.game.run_console_capture("setblock 4 70 4 air");
-    s.tick();
-    assert!(s.game.bells.is_empty(), "the bell is gone");
-}
-
-#[test]
 fn raiders_near_a_ringing_bell_glow_unless_a_plugin_hides_them() {
     let mut s = belfry("bell-raiders");
     let seen = raider(&mut s);

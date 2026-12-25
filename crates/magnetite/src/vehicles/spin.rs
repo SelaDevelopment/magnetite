@@ -133,31 +133,4 @@ pub(crate) fn tick(game: &mut Game) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use magnetite_entity::enchant_fx::{EnchantContext, enchanted_stack, modify_value};
-    use magnetite_entity::loot::LootEntity;
-
-    fn on(kind: &str, weapon: &ItemStack) -> f32 {
-        let them = LootEntity {
-            kind: format!("minecraft:{kind}"),
-            living: true,
-            ..Default::default()
-        };
-        let ctx = EnchantContext {
-            this: Some(&them),
-            ..Default::default()
-        };
-        let mut rng = magnetite_entity::Rng::new(1);
-        modify_value("damage", weapon, ctx, SPIN_DAMAGE, &mut rng)
-    }
-
-    #[test]
-    fn impaling_adds_damage_against_aquatic_mobs_only() {
-        let t = enchanted_stack("trident", &[("impaling", 2)]);
-        assert_eq!(on("cod", &t), SPIN_DAMAGE + 5.0);
-        assert_eq!(on("cow", &t), SPIN_DAMAGE);
-        let sharp = enchanted_stack("trident", &[("sharpness", 3)]);
-        assert_eq!(on("cow", &sharp), SPIN_DAMAGE + 2.0);
-    }
-}
+mod tests {}

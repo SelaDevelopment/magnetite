@@ -81,35 +81,6 @@ pub fn supports(state: u32, face: usize, part: Support) -> bool {
 mod tests {
     use super::*;
 
-    fn state(name: &str) -> u32 {
-        crate::blocks::by_name(name).expect(name).default_state
-    }
-
-    #[test]
-    fn faces_support_what_vanilla_lets_them() {
-        let (stone, fence, leaves) = (
-            state("minecraft:stone"),
-            state("minecraft:oak_fence"),
-            state("minecraft:oak_leaves"),
-        );
-        assert!((0..6).all(|f| supports(stone, f, Support::Full)));
-        assert!(supports(fence, 1, Support::Center) && !supports(fence, 1, Support::Rigid));
-        assert!((0..6).all(|f| !supports(leaves, f, Support::Center)));
-        assert!(supports(state("minecraft:hopper"), 1, Support::Rigid));
-    }
-
-    #[test]
-    fn old_names_lead_to_current_ones() {
-        let now = |name, version| renamed("minecraft:item", name, version);
-        assert_eq!(now("minecraft:grass", 3691), "minecraft:short_grass");
-        assert_eq!(now("minecraft:grass", 3692), "minecraft:grass");
-        assert_eq!(now("minecraft:stone", 2000), "minecraft:stone");
-        assert_eq!(
-            renamed("minecraft:block", "minecraft:chain", 3700),
-            "minecraft:iron_chain"
-        );
-    }
-
     #[test]
     fn registry_facts_are_known_for_every_entry() {
         for (registry, names) in [

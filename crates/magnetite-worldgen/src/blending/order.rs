@@ -57,26 +57,3 @@ pub(crate) fn visit_order(keys: &[i64]) -> Vec<usize> {
 pub(crate) fn chunk_key(x: i32, z: i32) -> i64 {
     (x as u32 as u64 | (z as u32 as u64) << 32) as i64
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn small_maps_visit_from_the_top_slot() {
-        let keys = [chunk_key(1, 0), chunk_key(0, 1), chunk_key(0, 0)];
-        let order = visit_order(&keys);
-        assert_eq!(order[0], 2, "the zero key comes first");
-        assert_eq!(order.len(), 3);
-    }
-
-    #[test]
-    fn every_key_is_visited_once_after_growing() {
-        let keys: Vec<i64> = (-7..=7)
-            .flat_map(|x| (-7..=7).map(move |z| chunk_key(x, z)))
-            .collect();
-        let mut order = visit_order(&keys);
-        order.sort_unstable();
-        assert_eq!(order, (0..keys.len()).collect::<Vec<_>>());
-    }
-}

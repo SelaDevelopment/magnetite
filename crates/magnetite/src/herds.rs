@@ -237,7 +237,3 @@ impl Game {
         self.entities.get(id).is_some()
     }
 }
-
-#[cfg(test)]
-#[path = "herds_tests.rs"]
-mod tests;

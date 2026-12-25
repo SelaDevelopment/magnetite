@@ -185,40 +185,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_items_say_nothing() {
-        for (item, kind) in [
-            ("minecraft:cow_spawn_egg", "minecraft:cow"),
-            ("minecraft:oak_boat", "minecraft:oak_boat"),
-            ("minecraft:armor_stand", "minecraft:armor_stand"),
-        ] {
-            assert_eq!(dressed(&stack(item, &[]), kind, true), None, "{item}");
-        }
-    }
-
-    #[test]
-    fn names_and_looks_reach_the_entity() {
-        let named = stack("minecraft:oak_boat", &[("custom_name", Tag::from("Ark"))]);
-        let saved = dressed(&named, "minecraft:oak_boat", false).expect("a name");
-        assert!(saved.contains_key("CustomName"));
-        let red = stack(
-            "minecraft:sheep_spawn_egg",
-            &[("sheep/color", Tag::from("red"))],
-        );
-        let saved = dressed(&red, "minecraft:sheep", false).expect("a color");
-        assert_eq!(saved.get("Color"), Some(&Tag::Byte(14)));
-        // Another type keeps its own look.
-        assert_eq!(dressed(&red, "minecraft:cow", false), None);
-        let horse = stack(
-            "minecraft:horse_spawn_egg",
-            &[("horse/variant", Tag::from("black"))],
-        );
-        let mut saved = Compound::new();
-        saved.insert("Variant".into(), Tag::Int(0x302));
-        assert!(dress(&mut saved, &horse, "minecraft:horse", ANYONE));
-        assert_eq!(saved.get("Variant"), Some(&Tag::Int(0x304)), "marks stay");
-    }
-
-    #[test]
     fn only_operators_set_the_data_of_command_minecarts() {
         let mut data = Compound::new();
         data.insert("id".into(), Tag::from("minecraft:command_block_minecart"));

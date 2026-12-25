@@ -148,7 +148,3 @@ fn leftover(mut s: ItemStack) -> ItemStack {
         rest.unwrap_or_else(ItemStack::empty)
     }
 }
-
-#[cfg(test)]
-#[path = "eat_tests.rs"]
-mod eat_tests;

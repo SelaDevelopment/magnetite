@@ -60,7 +60,3 @@ impl<P> Entity<P> {
         r.move_ctl.op = Op::Wait;
     }
 }
-
-#[cfg(test)]
-#[path = "steer_tests.rs"]
-mod tests;

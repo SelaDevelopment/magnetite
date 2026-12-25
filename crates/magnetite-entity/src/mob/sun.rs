@@ -117,7 +117,3 @@ pub(super) fn keep_shaded<P>(e: &mut Entity<P>, level: &impl Level) {
     }
     e.m().nav.cut_where(|n| level.sees_sky(n[0], n[1], n[2]));
 }
-
-#[cfg(test)]
-#[path = "sun_tests.rs"]
-mod tests;

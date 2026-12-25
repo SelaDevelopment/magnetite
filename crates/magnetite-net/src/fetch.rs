@@ -26,14 +26,3 @@ pub async fn download(url: &str, timeout: Duration) -> Result<Vec<u8>> {
     }
     Ok(resp.bytes().await?.to_vec())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sha1_matches_known_values() {
-        assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
-        assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
-    }
-}

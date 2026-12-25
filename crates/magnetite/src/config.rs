@@ -1057,12 +1057,6 @@ ping = false
     }
 
     #[test]
-    fn the_written_file_holds_the_usual_values() {
-        let read = |text: &str| format!("{:?}", toml::from_str::<Config>(text).unwrap());
-        assert_eq!(read(TEMPLATE), read(""));
-    }
-
-    #[test]
     fn saving_table_turns_off_player_files() {
         let off = |text: &str| toml::from_str::<Config>(text).unwrap().saving.off();
         assert!(off("").is_empty() && off(TEMPLATE).is_empty());

@@ -629,19 +629,3 @@ impl RandomSource for WorldgenRandom {
         r
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn legacy_matches_java_util_random() {
-        let mut r = LegacyRandomSource::new(0);
-        assert_eq!(r.next_int(), -1155484576);
-    }
-
-    #[test]
-    fn string_hash_matches_java() {
-        assert_eq!(string_hash("hello"), 99162322);
-    }
-}

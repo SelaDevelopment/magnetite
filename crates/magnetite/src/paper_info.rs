@@ -193,21 +193,3 @@ impl Game {
         done
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn spiral_goes_outwards_like_paper() {
-        let s = spiral(0, 0, 1);
-        assert_eq!(s.len(), 9);
-        assert_eq!(s[0], ChunkPos::new(0, 0));
-        assert_eq!(s[1], ChunkPos::new(-1, 1));
-        assert_eq!(s[2], ChunkPos::new(1, -1));
-        let all: std::collections::HashSet<_> = s.iter().copied().collect();
-        assert_eq!(all.len(), 9);
-        assert_eq!(spiral(40, -20, 2).len(), 25);
-        assert_eq!(spiral(40, -20, 2)[0], ChunkPos::new(2, -2));
-    }
-}

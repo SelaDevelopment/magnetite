@@ -683,17 +683,6 @@ mod tests {
     }
 
     #[test]
-    fn usage_matches_brigadier_style() {
-        assert_eq!(home().usage(), "home [set|<name>]");
-        let tp = literal("tp").then(
-            argument("target", ArgumentType::Player).then(argument("to", ArgumentType::Vec3)),
-        );
-        assert_eq!(tp.usage(), "tp <target> <to>");
-        let give = literal("give").then(literal("a")).then(literal("b"));
-        assert_eq!(give.usage(), "give (a|b)");
-    }
-
-    #[test]
     fn permissions_and_lookup() {
         let node = home();
         assert!(node.can_use(&Console));

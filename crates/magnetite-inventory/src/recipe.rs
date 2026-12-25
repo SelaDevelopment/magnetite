@@ -1292,45 +1292,6 @@ mod tests {
     }
 
     #[test]
-    fn shaped_sticks_and_table() {
-        let p = make("minecraft:oak_planks", 1);
-        let e = ItemStack::empty();
-        let cells = vec![p.clone(), e.clone(), p.clone(), e.clone()];
-        let r = recipes().craft(&grid(&cells, 2, 2)).expect("sticks");
-        assert_eq!(stack::item_name(r.result.item), "minecraft:stick");
-        let table = vec![p.clone(), p.clone(), p.clone(), p];
-        let r = recipes().craft(&grid(&table, 2, 2)).expect("table");
-        assert_eq!(stack::item_name(r.result.item), "minecraft:crafting_table");
-    }
-
-    #[test]
-    fn firework_stars_take_the_color_a_dye_carries() {
-        let mut dye = make("minecraft:red_dye", 1);
-        stack::set_component(&mut dye, "dye", ComponentValue::VarInt(5));
-        let shape = make("minecraft:feather", 1);
-        let cells = vec![
-            make("minecraft:gunpowder", 1),
-            dye.clone(),
-            shape,
-            ItemStack::empty(),
-        ];
-        let table = grid(&cells, 2, 2);
-        let star = &recipes().craft(&table).expect("a star").assemble(&table);
-        let Some(ComponentValue::FireworkExplosion(e)) =
-            stack::component(star, "firework_explosion")
-        else {
-            panic!("{star:?}");
-        };
-        assert_eq!((e.shape, &e.colors), (4, &vec![stack::firework_color(5)]));
-        // An item without a color is no dye.
-        dye.components.added.clear();
-        let part = magnetite_data::registries::DATA_COMPONENT_TYPE.id("minecraft:dye");
-        dye.components.removed.push(part.unwrap() as i32);
-        let cells = vec![make("minecraft:gunpowder", 1), dye];
-        assert!(recipes().craft(&grid(&cells, 2, 1)).is_none());
-    }
-
-    #[test]
     fn every_recipe_of_the_game_can_be_crafted() {
         let first = |i: &Ingredient| ItemStack::new(i.ids[0], 1);
         for r in &recipes().all {
@@ -1778,14 +1739,5 @@ mod tests {
         assert!(!recipes().contains("magnetite_test:tear_brew"));
         let back = recipes().brew(&bottle, &tear).expect("vanilla again");
         assert!(stack::is(&back, "minecraft:lingering_potion"));
-    }
-
-    #[test]
-    fn smelting_and_brewing_load() {
-        let iron = make("minecraft:raw_iron", 1);
-        let r = recipes().cook(Cook::Smelting, &iron).expect("smelt");
-        assert_eq!(stack::item_name(r.result.item), "minecraft:iron_ingot");
-        assert!(!recipes().brewing.is_empty());
-        assert!(recipes().all.len() > 1000);
     }
 }

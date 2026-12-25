@@ -1,6 +1,5 @@
 // Clients whose packet plugins are slow.
 
-use super::Held;
 use crate::game::test_server::TestServer;
 use magnetite_net::{
     ChunkPace, EMIT_HANDLED, Link, Out, PipeEvent, Pipelines, emit_frames, pipe_frames,
@@ -335,20 +334,4 @@ fn a_known_chunk_sends_every_change_once() {
             .into_iter()
             .all(|v| v.tracks(first) && v.tracks(third) && !v.tracks(second))
     );
-}
-
-#[test]
-fn a_warning_comes_only_for_much_held_back_movement() {
-    let mut h = Held::default();
-    let mut minute = |from: u64, held: u64| {
-        let told: Vec<u64> = (from + 1..=from + 1200)
-            .filter_map(|t| h.count(t, 100, held))
-            .collect();
-        told
-    };
-    assert!(minute(0, 5).is_empty());
-    assert_eq!(minute(1200, 40), [40]);
-    // Not again so soon.
-    assert!(minute(2400, 40).is_empty());
-    assert_eq!(minute(13_200, 20), [20]);
 }

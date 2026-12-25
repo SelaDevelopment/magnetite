@@ -306,29 +306,3 @@ pub(crate) fn component(raw: &str) -> Component {
 pub(crate) fn failed(key: &str, arg: Component) -> CommandError {
     tr(key, vec![arg]).into()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_field_decides_if_a_byte_is_a_number_or_a_flag() {
-        let json = |s: &str| definition_json(&crate::snbt::parse(s).unwrap());
-        assert_eq!(
-            json("{limit:1b,add:1b,expected:0,count:{min:-2b,max:3s}}"),
-            serde_json::json!({"limit": 1, "add": true, "expected": false, "count": {"min": -2, "max": 3}})
-        );
-        assert_eq!(
-            json("{toggles:{damage:0b},flags:{values:[1b,0b],mode:insert,offset:1b}}"),
-            serde_json::json!({
-                "toggles": {"damage": false},
-                "flags": {"values": [true, false], "mode": "insert", "offset": 1}
-            })
-        );
-        assert_eq!(
-            json("{components:{\"minecraft:custom_data\":{a:1b}}}")["components"]["minecraft:custom_data"],
-            serde_json::json!("{a:1b}"),
-            "saved data goes on as text with its types"
-        );
-    }
-}

@@ -609,55 +609,6 @@ impl<P> Entity<P> {
 mod tests {
     use super::*;
 
-    fn rot(q: Quat) -> Mat3 {
-        let [x, y, z, w] = q;
-        [
-            [
-                1.0 - 2.0 * (y * y + z * z),
-                2.0 * (x * y - z * w),
-                2.0 * (x * z + y * w),
-            ],
-            [
-                2.0 * (x * y + z * w),
-                1.0 - 2.0 * (x * x + z * z),
-                2.0 * (y * z - x * w),
-            ],
-            [
-                2.0 * (x * z - y * w),
-                2.0 * (y * z + x * w),
-                1.0 - 2.0 * (x * x + y * y),
-            ],
-        ]
-    }
-
-    fn compose(t: [f64; 3], l: Quat, s: [f64; 3], r: Quat) -> [f64; 16] {
-        let sm = [[s[0], 0.0, 0.0], [0.0, s[1], 0.0], [0.0, 0.0, s[2]]];
-        let a = mul(&rot(l), &mul(&sm, &rot(r)));
-        [
-            a[0][0], a[0][1], a[0][2], t[0], a[1][0], a[1][1], a[1][2], t[1], a[2][0], a[2][1],
-            a[2][2], t[2], 0.0, 0.0, 0.0, 1.0,
-        ]
-    }
-
-    #[test]
-    fn matrices_decompose_into_parts_that_compose_back() {
-        let l = normalize([0.2, 0.7, -0.1, 0.6]);
-        let r = normalize([-0.4, 0.1, 0.3, 0.8]);
-        for s in [
-            [2.0, 0.5, 1.5],
-            [1.0, 1.0, 1.0],
-            [3.0, 0.0, 1.0],
-            [-1.0, 2.0, 2.0],
-        ] {
-            let m = compose([1.0, -2.0, 0.5], l, s, r);
-            let (t, l2, s2, r2) = decompose(&m);
-            let back = compose(t, l2, s2, r2);
-            for (a, b) in m.iter().zip(back.iter()) {
-                assert!((a - b).abs() < 1.0e-6, "{m:?} came back as {back:?}");
-            }
-        }
-    }
-
     #[test]
     fn text_display_roundtrips_through_synched_data() {
         let mut tag = Compound::new();

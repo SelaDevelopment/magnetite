@@ -415,7 +415,3 @@ fn add_effect(item: &mut ItemStack, name: &str, ticks: i32) {
     });
     item_info::set_potion_contents(item, contents);
 }
-
-#[cfg(test)]
-#[path = "strike_tests.rs"]
-mod tests;

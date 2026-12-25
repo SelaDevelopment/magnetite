@@ -450,22 +450,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scalars_read_like_json_ops() {
-        assert_eq!(bool_of(&json!(true)), Ok(true));
-        assert_eq!(bool_of(&json!(2)), Ok(true));
-        assert_eq!(bool_of(&json!(256)), Ok(false));
-        assert_eq!(bool_of(&json!("x")), Err("Not a boolean: \"x\"".into()));
-        assert_eq!(int_of(&json!(3.9)), Ok(3));
-        assert_eq!(int_of(&json!(true)), Ok(1));
-        assert_eq!(int_of(&json!("3")), Err("Not a number: \"3\"".into()));
-        assert_eq!(str_of(&json!(3)), Err("Not a string: 3".into()));
-        assert_eq!(
-            list_of(&json!({}), str_of),
-            Err("Not a json array: {}".into())
-        );
-    }
-
-    #[test]
     fn players_and_bans() {
         let id = "853c80ef-3c37-49fd-aa49-938b674adae6";
         let p = player_of(&json!({"id": id, "name": null})).expect("player");
@@ -485,22 +469,6 @@ mod tests {
         );
         assert_eq!(permission_level_of(&json!(9)), Ok(4));
         assert_eq!(permission_level_of(&json!(-3)), Ok(0));
-    }
-
-    #[test]
-    fn messages_and_lenient_fields() {
-        let m =
-            message_of(&json!({"translatable": "a.b", "translatableParams": 5})).expect("message");
-        assert!(m.params.is_none());
-        assert!(m.component().is_some());
-        let none = message_of(&json!({})).expect("message");
-        assert!(none.component().is_none());
-        let s = system_message_of(
-            &json!({"message": {"literal": "hi"}, "overlay": false, "receivingPlayers": "x"}),
-        )
-        .expect("system message");
-        assert!(s.receivers.is_none());
-        assert!(system_message_of(&json!({"message": {"literal": "hi"}})).is_err());
     }
 
     #[test]

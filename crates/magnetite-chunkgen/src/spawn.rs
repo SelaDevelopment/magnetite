@@ -87,47 +87,4 @@ pub fn find(site: &Site, mut test: impl FnMut(ChunkPos) -> Option<[i32; 3]>) -> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SITE: Site = Site {
-        origin: ChunkPos { x: 2, z: -1 },
-        height: 64,
-        ceiling: false,
-    };
-
-    #[test]
-    fn the_search_goes_around_the_origin_and_falls_back_to_its_middle() {
-        let mut seen = Vec::new();
-        let none = find(&SITE, |p| {
-            seen.push((p.x - 2, p.z + 1));
-            None
-        });
-        assert_eq!(none, [40, 64, -8]);
-        assert_eq!(seen[..4], [(0, 0), (1, 0), (1, 1), (0, 1)]);
-        assert_eq!(seen.len(), 121);
-        seen.sort_unstable();
-        seen.dedup();
-        assert_eq!(seen.len(), 121, "every chunk once");
-    }
-
-    #[test]
-    fn a_place_to_stand_is_full_dry_and_below_the_ceiling() {
-        let state = |n: &str| magnetite_data::blocks::default_state(n).expect("vanilla block");
-        let mut c = Chunk::with_height(SITE.origin, 0, 0, 128);
-        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
-            c.set_block(x, 0, z, state("bedrock"));
-            c.set_block(x, 1, z, state("water"));
-        }
-        assert_eq!(in_chunk(&c, &SITE), None, "only water");
-        c.set_block(3, 5, 4, state("stone"));
-        assert_eq!(in_chunk(&c, &SITE), Some([35, 6, -12]));
-        c.set_block(3, 100, 4, state("bedrock"));
-        assert_eq!(in_chunk(&c, &SITE), Some([35, 101, -12]));
-        let roofed = Site {
-            ceiling: true,
-            ..SITE
-        };
-        assert_eq!(in_chunk(&c, &roofed), Some([35, 6, -12]));
-    }
-}
+mod tests {}

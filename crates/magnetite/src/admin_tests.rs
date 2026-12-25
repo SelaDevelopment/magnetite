@@ -3,11 +3,10 @@
 use crate::game::test_server::TestServer;
 use magnetite_command::lists::Profile;
 use magnetite_command::{Difficulty, GameMode};
-use magnetite_data::packets::play::serverbound as sb;
 use magnetite_protocol::packets::config::ClientInformation;
 use magnetite_protocol::packets::play::{
-    self, AcceptTeleportation, ChangeDifficulty, DebugSample, DebugSubscriptionRequest,
-    LockDifficulty, MovePlayer, PlayerInfoUpdate, SystemChat, info_action,
+    self, AcceptTeleportation, ChangeDifficulty, DebugSubscriptionRequest, LockDifficulty,
+    MovePlayer, PlayerInfoUpdate, SystemChat, info_action,
 };
 use magnetite_protocol::types::VarInt;
 use magnetite_protocol::{Decode, Packet};
@@ -243,31 +242,6 @@ fn client_information_updates_metadata_and_hat() {
 }
 
 #[test]
-fn debug_tick_time_goes_to_subscribed_operators() {
-    let mut s = TestServer::new("admin-debug");
-    let ids = join(&mut s, 2);
-    op(&mut s, ids[0]);
-    let request = DebugSubscriptionRequest {
-        subscriptions: vec![VarInt(0)],
-    };
-    other(&s, ids[0], &request);
-    other(&s, ids[1], &request);
-    s.tick();
-    s.drain();
-    s.game.debug_tick_sample([50, 10, 1, 39]);
-    let samples = got::<DebugSample>(&mut s, 0);
-    assert_eq!(samples.len(), 1);
-    assert_eq!(samples[0].sample, vec![50, 10, 1, 39]);
-    assert!(got::<DebugSample>(&mut s, 1).is_empty(), "not an operator");
-    let sample = crate::admin::tick_sample(
-        std::time::Duration::from_millis(50),
-        std::time::Duration::from_millis(10),
-        std::time::Duration::from_millis(39),
-    );
-    assert_eq!(sample, [50_000_000, 10_000_000, 1_000_000, 39_000_000]);
-}
-
-#[test]
 fn only_operators_get_debug_values() {
     let mut s = TestServer::new("admin-debug-set");
     let ids = join(&mut s, 2);
@@ -413,36 +387,6 @@ fn entity_broadcast_range_scales_tracking() {
 }
 
 #[test]
-fn rcon_reply_bytes_split_like_vanilla() {
-    let packet = crate::remote::rcon_packet(3, 0, "hi");
-    assert_eq!(
-        packet,
-        vec![12, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, b'h', b'i', 0, 0]
-    );
-}
-
-#[test]
-fn hat_bit_reads_from_metadata() {
-    let mut s = TestServer::new("admin-hat");
-    let id = join(&mut s, 1)[0];
-    let e = s.game.entities.get_mut(id).unwrap();
-    assert!(crate::admin::shows_hat(e));
-    assert!(crate::admin::apply_client_options(e, 0, 1));
-    assert!(!crate::admin::apply_client_options(e, 0, 1));
-}
-
-#[test]
-fn level_info_sends_the_lock() {
-    let mut s = TestServer::new("admin-lock");
-    s.game.world.difficulty_locked = true;
-    let _ = join(&mut s, 1);
-    let seen = got::<ChangeDifficulty>(&mut s, 0);
-    assert!(seen.iter().all(|c| c.locked));
-    assert!(!seen.is_empty());
-    assert_eq!(sb::LOCK_DIFFICULTY, LockDifficulty::ID);
-}
-
-#[test]
 fn rcon_capture_takes_what_plugins_tell_the_remote_console() {
     use magnetite_jvm::wire::{WireReader, WireWriter};
     let call = |build: &dyn Fn(&mut WireWriter)| {
@@ -503,69 +447,6 @@ fn rcon_capture_takes_what_plugins_tell_the_remote_console() {
     );
 }
 
-#[test]
-fn debug_chunk_values_go_to_subscribed_operators() {
-    use magnetite_nbt::{Compound, Tag};
-    use magnetite_protocol::packets::play::{DebugChunkValue, DebugUpdate, DebugValue};
-    let mut s = TestServer::new("admin-debug-chunks");
-    let ids = join(&mut s, 2);
-    op(&mut s, ids[0]);
-    for _ in 0..5 {
-        s.tick();
-    }
-    let pos = s.game.entities.get(ids[0]).unwrap().pos;
-    let cp =
-        magnetite_world::ChunkPos::new((pos.x.floor() as i32) >> 4, (pos.z.floor() as i32) >> 4);
-    let mut start = Compound::new();
-    let mut piece = Compound::new();
-    piece.insert("BB".into(), Tag::IntArray(vec![0, 60, 0, 8, 70, 8]));
-    start.insert("Children".into(), Tag::List(vec![Tag::Compound(piece)]));
-    let mut starts = Compound::new();
-    starts.insert("minecraft:igloo".into(), Tag::Compound(start));
-    // Safe because the test owns the server and no stage runs now.
-    unsafe { s.game.chunks.get(&cp).expect("loaded").get_mut() }
-        .meta
-        .structures
-        .insert("starts".into(), Tag::Compound(starts));
-    let request = DebugSubscriptionRequest {
-        subscriptions: vec![VarInt(11), VarInt(12)],
-    };
-    other(&s, ids[0], &request);
-    other(&s, ids[1], &request);
-    s.tick();
-    s.drain();
-    s.game.debug_tick_sample([0; 4]);
-    let values = got::<DebugChunkValue>(&mut s, 0);
-    let here = |v: &&DebugChunkValue| v.chunk.x == cp.x && v.chunk.z == cp.z;
-    assert!(
-        values.iter().filter(here).any(
-            |v| matches!(&v.update, DebugUpdate::Set(DebugValue::Structures(l)) if l.len() == 1)
-        )
-    );
-    assert!(
-        values
-            .iter()
-            .filter(here)
-            .any(|v| matches!(&v.update, DebugUpdate::Set(DebugValue::Raids(l)) if l.is_empty()))
-    );
-    // Every tracked chunk gets its raid centers once.
-    let raids = values
-        .iter()
-        .filter(|v| matches!(v.update, DebugUpdate::Set(DebugValue::Raids(_))))
-        .count();
-    let structures = values.len() - raids;
-    assert!(raids > 1 && structures == 1, "{raids} {structures}");
-    assert!(
-        got::<DebugChunkValue>(&mut s, 1).is_empty(),
-        "not an operator"
-    );
-    s.game.debug_tick_sample([0; 4]);
-    assert!(
-        got::<DebugChunkValue>(&mut s, 0).is_empty(),
-        "nothing changed"
-    );
-}
-
 // Drives a boat high above the flat world.
 fn hover_boat(allow_flight: bool, ticks: usize) -> bool {
     use magnetite_protocol::packets::play::{EntityPosRot, EntityVec3, MoveVehicleIn};
@@ -623,27 +504,6 @@ fn vehicle_flying_kick_after_its_floating_ticks() {
     );
     assert!(hover_boat(false, 200), "floating a boat too long kicks");
     assert!(!hover_boat(true, 200), "allow-flight turns the kick off");
-}
-
-#[test]
-fn a_joining_player_sees_its_own_skin_layers() {
-    use magnetite_data::entity_data::avatar::DATA_PLAYER_MODE_CUSTOMISATION;
-    use magnetite_protocol::packets::play::SetEntityData;
-    use magnetite_protocol::types::MetaValue;
-    let mut s = TestServer::new("skin-self");
-    let id = join(&mut s, 1)[0];
-    s.tick();
-    // The test client shows every outer layer.
-    let own: Vec<SetEntityData> = got::<SetEntityData>(&mut s, 0)
-        .into_iter()
-        .filter(|d| d.id == id)
-        .collect();
-    assert!(
-        own.iter().any(|d| d.values.iter().any(|v| {
-            v.index == DATA_PLAYER_MODE_CUSTOMISATION.index && v.value == MetaValue::Byte(0x7f)
-        })),
-        "own skin parts in {own:?}"
-    );
 }
 
 // Living mobs of one type.

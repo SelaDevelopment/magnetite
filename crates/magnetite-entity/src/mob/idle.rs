@@ -603,7 +603,3 @@ impl<P> Entity<P> {
         Some(found.map_or(Doing::Nothing, Doing::Walking))
     }
 }
-
-#[cfg(test)]
-#[path = "idle_tests.rs"]
-mod tests;

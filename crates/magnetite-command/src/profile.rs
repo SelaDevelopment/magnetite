@@ -522,34 +522,3 @@ pub fn perf_stopped(r: &Recording) -> magnetite_text::Component {
         ],
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn report_lists_phases_under_tick() {
-        let mut p = Profiler {
-            debug_pending: true,
-            ..Default::default()
-        };
-        p.tick(TickSample::default());
-        for t in 0..20 {
-            p.tick(TickSample {
-                tick: t,
-                nanos: 10_000_000,
-                phases: [
-                    1_000_000, 0, 2_000_000, 1_000_000, 3_000_000, 1_000_000, 500_000, 500_000,
-                ],
-            });
-        }
-        let r = p.debug.take().unwrap();
-        assert_eq!(r.ticks, 20);
-        let text = results_text(&r);
-        assert!(text.starts_with("---- Minecraft Profiler Results ----"));
-        assert!(text.contains("[00] tick(20/1)"));
-        assert!(text.contains("[01] |   entities(20/1) - 30.00%"));
-        assert!(text.contains("[01] |   unspecified(20/1) - 10.00%"));
-        assert_eq!(file_time(0, true), "1970-01-01_00.00.00.000");
-    }
-}

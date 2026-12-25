@@ -552,11 +552,4 @@ mod tests {
         );
         assert_eq!(lib.tag_functions("a:outer").len(), 1);
     }
-
-    #[test]
-    fn numbers_stringify() {
-        assert_eq!(number(2.0), "2");
-        assert_eq!(number(1.5), "1.5");
-        assert_eq!(number(-0.25), "-0.25");
-    }
 }

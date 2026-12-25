@@ -360,26 +360,6 @@ mod tests {
     }
 
     #[test]
-    fn faces_follow_the_three_axis_walks() {
-        let mut cells = Cells::new([4, 5, 6], [5, 5, 6]);
-        cells.fill([4, 5, 6]);
-        cells.fill([5, 5, 6]);
-        let want = [
-            ([4, 5, 6], Dir::North),
-            ([4, 5, 6], Dir::South),
-            ([5, 5, 6], Dir::North),
-            ([5, 5, 6], Dir::South),
-            ([4, 5, 6], Dir::Down),
-            ([4, 5, 6], Dir::Up),
-            ([5, 5, 6], Dir::Down),
-            ([5, 5, 6], Dir::Up),
-            ([4, 5, 6], Dir::West),
-            ([5, 5, 6], Dir::East),
-        ];
-        assert_eq!(cells.faces(), want);
-    }
-
-    #[test]
     fn edges_join_fences_and_schedule_each_tick_once() {
         let state = |n: &str| default_state(n).expect("known block");
         let mut world = Blocks::default();

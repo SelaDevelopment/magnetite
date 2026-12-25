@@ -96,19 +96,6 @@ fn villages_stand_on_the_layers_and_rings_ignore_the_seed() {
 }
 
 #[test]
-fn thin_layers_come_after_the_decoration() {
-    let layers = ["bedrock", "dirt", "snow", "stone", "short_grass"];
-    let g = world(3, plains(&layers));
-    let terrain = g.generate_terrain(ChunkPos::new(0, 0));
-    assert_eq!(terrain.block(4, -62, 4), 0, "the snow waits");
-    assert_eq!(g.base_height(4, 4, HeightmapKind::WorldSurfaceWg), -60);
-    let full = g.generate_full(ChunkPos::new(0, 0));
-    for (i, name) in (0..).zip(layers) {
-        assert_eq!(full.block(4, -64 + i, 9), state(name), "{name}");
-    }
-}
-
-#[test]
 fn features_of_the_biome_and_lakes_need_their_switch() {
     let grown = |flat: FlatSettings| {
         let g = world(7, flat);

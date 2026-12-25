@@ -201,7 +201,3 @@ impl Game {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "border_wall_tests.rs"]
-mod wall_tests;

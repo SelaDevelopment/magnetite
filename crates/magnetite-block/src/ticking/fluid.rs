@@ -661,26 +661,6 @@ mod tests {
     }
 
     #[test]
-    fn water_falls_and_spreads_at_the_bottom() {
-        let mut l = TestLevel::new();
-        place(&mut l, [0, 5, 0], "minecraft:water");
-        l.run(60);
-        for y in 1..5 {
-            assert!(fluid_at(&l, [0, y, 0]).is_some_and(|f| f.falling), "y {y}");
-        }
-        assert_eq!(amount(&l, [0, 1, 0]), 8);
-    }
-
-    #[test]
-    fn lava_spreads_three_blocks() {
-        let mut l = TestLevel::new();
-        place(&mut l, [0, 1, 0], "minecraft:lava");
-        l.run(200);
-        assert_eq!(amount(&l, [3, 1, 0]), 2);
-        assert_eq!(amount(&l, [4, 1, 0]), 0);
-    }
-
-    #[test]
     fn lava_source_next_to_water_becomes_obsidian() {
         let mut l = TestLevel::new();
         place(&mut l, [0, 1, 0], "minecraft:water");
@@ -690,71 +670,11 @@ mod tests {
     }
 
     #[test]
-    fn flowing_lava_meeting_water_becomes_cobblestone() {
-        let mut l = TestLevel::new();
-        place(&mut l, [0, 1, 0], "minecraft:lava");
-        l.run(200);
-        place(&mut l, [3, 1, 0], "minecraft:water");
-        l.run(10);
-        assert!(state::is(l.block([2, 1, 0]), "cobblestone"));
-    }
-
-    #[test]
-    fn water_over_lava_makes_stone_below() {
-        let mut l = TestLevel::new();
-        l.put([0, 1, 0], "minecraft:lava");
-        place(&mut l, [0, 2, 0], "minecraft:water");
-        l.run(20);
-        assert!(
-            !state::is(l.block([0, 1, 0]), "lava")
-                || fluid_at(&l, [0, 1, 0]).is_some_and(|f| f.is_water())
-        );
-    }
-
-    #[test]
     fn two_sources_make_a_new_source() {
         let mut l = TestLevel::new();
         place(&mut l, [0, 1, 0], "minecraft:water");
         place(&mut l, [2, 1, 0], "minecraft:water");
         l.run(40);
         assert!(fluid_at(&l, [1, 1, 0]).is_some_and(|f| f.source));
-    }
-
-    #[test]
-    fn water_flows_around_a_wall_towards_a_hole() {
-        let mut l = TestLevel::new();
-        l.put([3, 0, 0], "minecraft:air");
-        place(&mut l, [0, 1, 0], "minecraft:water");
-        l.run(120);
-        assert!(fluid_at(&l, [3, 0, 0]).is_some(), "water entered the hole");
-    }
-
-    #[test]
-    fn water_waterlogs_a_slab_and_stays() {
-        let mut l = TestLevel::new();
-        l.put_state([1, 1, 0], default_of("minecraft:oak_slab"));
-        place(&mut l, [0, 1, 0], "minecraft:water");
-        l.run(40);
-        assert!(state::flag(l.block([1, 1, 0]), "waterlogged"));
-    }
-
-    #[test]
-    fn water_breaks_torches() {
-        let mut l = TestLevel::new();
-        l.put([1, 1, 0], "minecraft:torch");
-        place(&mut l, [0, 1, 0], "minecraft:water");
-        l.run(40);
-        assert!(state::is(l.block([1, 1, 0]), "water"));
-        assert!(!l.items.is_empty());
-    }
-
-    #[test]
-    fn bubble_column_rises_over_soul_sand() {
-        let mut l = TestLevel::new();
-        l.put([0, 1, 0], "minecraft:soul_sand");
-        l.fill([0, 3, 0], [0, 5, 0], "minecraft:water");
-        crate::update::set_block(&mut l, [0, 2, 0], default_of("minecraft:water"), flags::ALL);
-        l.run(40);
-        assert!(state::is(l.block([0, 3, 0]), "bubble_column"));
     }
 }

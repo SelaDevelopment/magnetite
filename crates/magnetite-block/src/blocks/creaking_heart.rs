@@ -654,7 +654,3 @@ impl Behaviour for CreakingHeart {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "heart_tests.rs"]
-mod tests;

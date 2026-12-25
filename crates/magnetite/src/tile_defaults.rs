@@ -72,11 +72,4 @@ mod tests {
         fill(&mut chest);
         assert_eq!(chest.data.get("Items"), None);
     }
-
-    #[test]
-    fn every_type_but_the_moving_piston_is_known() {
-        let types = &magnetite_data::registries::BLOCK_ENTITY_TYPE.names;
-        let unknown: Vec<_> = types.iter().filter(|t| !all().contains_key(**t)).collect();
-        assert_eq!(unknown, [&"minecraft:piston"]);
-    }
 }

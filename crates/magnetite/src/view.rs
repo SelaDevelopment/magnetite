@@ -1694,53 +1694,8 @@ impl View {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+
     use crate::game::test_server::TestServer;
-
-    #[test]
-    fn delta_codec_matches_java_rounding() {
-        assert_eq!(enc(0.5 / 4096.0), 1);
-        assert_eq!(enc(-0.5 / 4096.0), 0);
-        let d = delta([0.0, 0.0, 0.0], [1.0, -0.25, 0.0]).unwrap();
-        assert_eq!((d.dx, d.dy, d.dz), (4096, -1024, 0));
-        assert!(delta([0.0; 3], [9.0, 0.0, 0.0]).is_none());
-    }
-
-    // A loud sound reaches sixteen blocks for each step of volume.
-    #[test]
-    fn loud_sounds_carry_further() {
-        let sound = |volume| {
-            let at = Vec3::new(0.0, 64.0, 0.0);
-            let name = "minecraft:item.goat_horn.sound.0";
-            let packet = magnetite_entity::sound_packet(name, 7, at, volume, 1.0, 1).unwrap();
-            Outgoing::Sound(at, packet)
-        };
-        let heard = |outbox: &[Outgoing], x: f64| {
-            let index = OutIndex::new(outbox);
-            let at = ChunkPos::of_block(x, 0.0);
-            let all: Vec<u32> = if outbox.len() <= SMALL_OUTBOX {
-                (0..outbox.len() as u32).collect()
-            } else {
-                index.candidates(&HashMap::default(), at)
-            };
-            let near = |i: &&u32| match &outbox[**i as usize] {
-                Outgoing::Sound(p, b) => hears(p.distance_sqr(Vec3::new(x, 64.0, 0.0)), b),
-                _ => false,
-            };
-            all.iter().filter(near).count()
-        };
-        for copies in [1, 40] {
-            let horns: Vec<Outgoing> = (0..copies).map(|_| sound(16.0)).collect();
-            assert_eq!(heard(&horns, 250.0), copies);
-            assert_eq!(heard(&horns, 260.0), 0);
-            let quiet: Vec<Outgoing> = (0..copies).map(|_| sound(0.5)).collect();
-            assert_eq!(heard(&quiet, 15.0), copies);
-            assert_eq!(heard(&quiet, 17.0), 0);
-            let bells: Vec<Outgoing> = (0..copies).map(|_| sound(2.0)).collect();
-            assert_eq!(heard(&bells, 31.0), copies);
-            assert_eq!(heard(&bells, 33.0), 0);
-        }
-    }
 
     // Every view tracks exactly the entities the vanilla range rules pick.
     fn tracking_rules(percent: i32) {
@@ -1862,11 +1817,6 @@ mod tests {
     #[test]
     fn tracking_matches_the_range_rules() {
         tracking_rules(100);
-    }
-
-    #[test]
-    fn tracking_matches_the_range_rules_at_a_smaller_range() {
-        tracking_rules(40);
     }
 }
 

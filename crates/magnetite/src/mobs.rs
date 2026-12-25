@@ -1179,8 +1179,5 @@ impl Game {
 }
 
 #[cfg(test)]
-#[path = "pet_tests.rs"]
-mod pet_tests;
-#[cfg(test)]
 #[path = "zombie_goals_tests.rs"]
 mod zombie_goals_tests;

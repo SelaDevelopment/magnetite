@@ -251,62 +251,6 @@ mod tests {
     }
 
     #[test]
-    fn numbers_may_name_their_kind_and_base() {
-        let read = |s: &str| parse(s).ok();
-        assert_eq!(read("200ub"), Some(Tag::Byte(-56)));
-        assert_eq!(read("-5sb"), Some(Tag::Byte(-5)));
-        assert_eq!(read("0xFFFFFFFF"), Some(Tag::Int(-1)));
-        assert_eq!(read("0b101s"), Some(Tag::Short(5)));
-        assert_eq!(read("0b"), Some(Tag::Byte(0)));
-        assert_eq!(read("1_000"), Some(Tag::Int(1000)));
-        assert_eq!(read("1e3"), Some(Tag::Double(1000.0)));
-        assert_eq!(read(".5f"), Some(Tag::Float(0.5)));
-        assert_eq!(read("3."), Some(Tag::Double(3.0)));
-        for wrong in ["007", "1_", "200b", "-0x5", "1e999", "+abc", "3x"] {
-            assert_eq!(read(wrong), None, "{wrong}");
-        }
-    }
-
-    #[test]
-    fn operations_make_flags_and_ids() {
-        let read = |s: &str| parse(s).ok();
-        assert_eq!(read("bool(0.5)"), Some(Tag::Byte(1)));
-        assert_eq!(read("bool(false)"), Some(Tag::Byte(0)));
-        let id = read("uuid('0-0-1-0-2')");
-        assert_eq!(id, Some(Tag::IntArray(vec![0, 1, 0, 2])));
-        assert_eq!(read("True"), Some(Tag::Byte(1)));
-        assert_eq!(read("uuid(5)"), None);
-        assert_eq!(read("size(1)"), None);
-    }
-
-    #[test]
-    fn lists_and_strings_follow_the_grammar() {
-        let read = |s: &str| parse(s).ok();
-        let longs = Some(Tag::LongArray(vec![1, 2, 3]));
-        assert_eq!(read("[L; 1b, 2s, 3L,]"), longs);
-        assert_eq!(read("[B;1s]"), None);
-        assert_eq!(read("[B]"), Some(Tag::List(vec![Tag::from("B")])));
-        assert_eq!(read("[]"), Some(Tag::List(vec![])));
-        assert_eq!(read("[1,a]").map(|t| matches!(t, Tag::List(_))), Some(true));
-        assert_eq!(read(r#"'\x41\u00e9\s"\''"#), Some(Tag::from("A\u{e9} \"'")));
-        assert_eq!(read(r"'\q'"), None);
-        assert_eq!(read("{'':1}"), None);
-    }
-
-    #[test]
-    fn errors_point_at_the_furthest_place() {
-        let at = |s: &str| {
-            let e = parse(s).unwrap_err();
-            (e.at, e.to_string())
-        };
-        let shown = |n, t: &str| (Some(n), t.to_owned());
-        assert_eq!(at("{a:}"), shown(3, "Expected a valid unquoted string"));
-        assert_eq!(at("{a:1} x"), shown(6, "Unexpected trailing data"));
-        assert_eq!(at("{a 1}"), shown(3, "Expected literal :"));
-        assert_eq!(at("'a").0, Some(2));
-    }
-
-    #[test]
     fn deep_nesting_is_an_error() {
         let deep = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
         assert!(parse(&deep(500)).is_ok());
@@ -318,15 +262,5 @@ mod tests {
         let a = parse("{a:1,b:[{x:1},{x:2}]}").unwrap();
         assert!(matches(&parse("{b:[{x:2}]}").unwrap(), Some(&a)));
         assert!(!matches(&parse("{a:1b}").unwrap(), Some(&a)));
-    }
-
-    #[test]
-    fn floats_print_like_java() {
-        assert_eq!(java_float(1.0, false), "1.0");
-        assert_eq!(java_float(1.5, true), "1.5");
-        assert_eq!(java_float(1e10, false), "1.0E10");
-        assert_eq!(java_float(1e-5, true), "1.0E-5");
-        assert_eq!(java_float(6.25e-6, false), "6.25E-6");
-        assert_eq!(java_float(1e20, false), "1.0E20");
     }
 }

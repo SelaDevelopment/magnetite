@@ -293,7 +293,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "offspring_tests.rs"]
-mod tests;

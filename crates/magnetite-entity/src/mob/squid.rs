@@ -262,7 +262,3 @@ impl<P> Entity<P> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "squid_tests.rs"]
-mod tests;

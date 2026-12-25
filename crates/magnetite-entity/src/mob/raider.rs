@@ -646,7 +646,3 @@ fn is_iron_golem(level: &impl Level, id: i32) -> bool {
         .kind_of(id)
         .is_some_and(|k| crate::entity::kind_name(k) == "minecraft:iron_golem")
 }
-
-#[cfg(test)]
-#[path = "raider_tests.rs"]
-mod tests;

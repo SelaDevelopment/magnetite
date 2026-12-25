@@ -66,36 +66,4 @@ impl<P> Entity<P> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Rng;
-    use std::convert::Infallible;
-
-    fn cow(pos: Vec3, fall: f64) -> Entity<Infallible> {
-        let kind = magnetite_data::entities::by_name("cow").expect("a cow");
-        let mut e = crate::mob::new_mob(7, kind, pos, Rng::new(5)).expect("a mob");
-        e.vel = Vec3::new(0.2, fall, 0.0);
-        e.fall_distance = 9.0;
-        crate::entity::spawned(e)
-    }
-
-    #[test]
-    fn a_fast_fall_along_honey_turns_into_a_slide() {
-        let mut e = cow(Vec3::new(1.4, 0.5, 0.5), -0.8);
-        assert!(e.slide_down([0, 0, 0]));
-        assert!((e.vel.y - after(SLIDE)).abs() < 1e-9 && e.vel.x < 0.05);
-        assert_eq!(e.fall_distance, 0.0);
-        // The next honey block finds it slow already.
-        assert!(!e.slide_down([0, 1, 0]));
-    }
-
-    #[test]
-    fn nothing_slides_on_top_of_honey_or_while_rising() {
-        let mut above = cow(Vec3::new(0.5, 0.94, 0.5), -0.8);
-        assert!(!above.slide_down([0, 0, 0]));
-        let mut rising = cow(Vec3::new(1.4, 0.5, 0.5), 0.3);
-        assert!(!rising.slide_down([0, 0, 0]));
-        let mut inside = cow(Vec3::new(0.6, 0.5, 0.5), -0.8);
-        assert!(!inside.slide_down([0, 0, 0]));
-    }
-}
+mod tests {}

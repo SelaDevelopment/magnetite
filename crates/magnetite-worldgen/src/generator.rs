@@ -593,19 +593,6 @@ impl WorldGenerator {
         Arc::new(up.column())
     }
 
-    /// Generates terrain blocks with or without structure terrain adaptation.
-    pub fn generate_terrain_blocks_with(
-        &self,
-        pos: ChunkPos,
-        stage: TerrainStage,
-        adapt: bool,
-    ) -> TerrainBlocks {
-        let biomes = (stage > TerrainStage::Noise).then(|| self.block_biomes(pos));
-        let sg = adapt.then(|| StructureGenerator::new(self));
-        self.terrain_blocks(pos, stage, sg.as_ref(), biomes.as_deref(), None)
-            .0
-    }
-
     // The terrain stage of a chunk with its block biomes.
     fn terrain_blocks(
         &self,
@@ -828,12 +815,6 @@ impl WorldGenerator {
             mask.apply_filter(|x, y, z| b.keeps_carving(x, y, z));
         }
         (!mask.is_empty()).then_some(mask)
-    }
-
-    /// Generates the noise stage including biomes into a chunk.
-    pub fn generate_noise(&self, pos: ChunkPos) -> Chunk {
-        let blocks = self.noise_blocks(pos);
-        self.to_chunk(pos, &blocks, &self.block_biomes(pos))
     }
 
     /// Generates the terrain stage including biomes into a chunk.
@@ -1151,52 +1132,6 @@ impl WorldGenerator {
             ticks,
             block_entities,
             entities,
-        })
-    }
-
-    /// Places one configured feature at the center of a chunk surface.
-    pub fn decorate_forced(
-        &self,
-        center: ChunkPos,
-        terrain: Vec<TerrainChunk>,
-        placed_feature: &str,
-    ) -> Res<DecoratedRegion> {
-        let _scope = crate::feature::GeneratorScope::enter(self);
-        let mut terrain = terrain;
-        let mut post: Vec<Vec<[i32; 3]>> = terrain
-            .iter_mut()
-            .map(|t| std::mem::take(&mut t.post))
-            .collect();
-        let (mut region, biomes) = self.build_region(center, terrain);
-        let seed = self.state.seed();
-        let mut rng = WorldgenRandom::new(Random::Xoroshiro(
-            crate::random::XoroshiroRandomSource::new(0),
-        ));
-        let ds = rng.set_decoration_seed(seed, center.x * 16, center.z * 16);
-        rng.set_feature_seed(ds, 0, 0);
-        let (x, z) = (center.x * 16 + 8, center.z * 16 + 8);
-        let y = region.height_at(crate::feature::Hm::WorldSurfaceWg, x, z);
-        crate::feature::place_configured(
-            &mut region,
-            &mut rng,
-            placed_feature,
-            crate::feature::Pos { x, y, z },
-        );
-        for (all, marks) in post.iter_mut().zip(region.take_post()) {
-            all.extend(marks);
-        }
-        let ticks = region.take_ticks();
-        let (states, changed) = region.into_parts();
-        Ok(DecoratedRegion {
-            center,
-            states,
-            changed,
-            biomes,
-            block_entities: Vec::new(),
-            entities: Vec::new(),
-            post,
-            landed: Vec::new(),
-            ticks,
         })
     }
 

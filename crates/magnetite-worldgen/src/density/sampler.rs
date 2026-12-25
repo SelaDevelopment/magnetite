@@ -71,16 +71,6 @@ pub struct SamplerContext {
 }
 
 impl SamplerContext {
-    /// Context without caches.
-    pub fn uncached() -> Self {
-        Self {
-            user: [None, None, None],
-            blender: None,
-            caches: None,
-            pool: Vec::new(),
-        }
-    }
-
     /// Context with caches enabled.
     pub fn with_caches() -> Self {
         Self {

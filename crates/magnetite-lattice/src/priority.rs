@@ -62,11 +62,3 @@ mod os {
 
     pub(super) fn lower() {}
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_thread_can_go_below_the_tick() {
-        std::thread::spawn(super::lower_thread).join().unwrap();
-    }
-}

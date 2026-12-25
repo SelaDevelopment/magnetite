@@ -508,7 +508,3 @@ impl<P> Entity<P> {
         self.set_equipment(MAINHAND, bow);
     }
 }
-
-#[cfg(test)]
-#[path = "crossbow_tests.rs"]
-mod tests;

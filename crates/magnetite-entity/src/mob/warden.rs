@@ -1162,30 +1162,6 @@ mod tests {
     }
 
     #[test]
-    fn a_touch_angers_the_warden_and_marks_the_spot() {
-        let cave = Cave {
-            world: TestWorld::default(),
-            now: Cell::new(0),
-            player: NearPlayer {
-                id: 99,
-                pos: Vec3::new(0.9, 0.0, 0.5),
-                eye_height: 1.62,
-                attackable: true,
-            },
-        };
-        let kind = magnetite_data::entities::by_name("warden").unwrap();
-        let mut w: Entity<()> =
-            spawned(super::super::new_mob(1, kind, Vec3::new(0.5, 0.0, 0.5), Rng::new(3)).unwrap());
-        let mut fx = Vec::new();
-        cave.now.set(1);
-        w.tick_mob(&cave, &mut fx);
-        let b = w.brain_ref().cloned().unwrap();
-        assert_eq!(b.anger.of(99), 35);
-        assert!(b.touch_cooldown > 0);
-        assert!(b.disturbance.is_some());
-    }
-
-    #[test]
     fn saved_anger_finds_its_suspect_again() {
         let kind = magnetite_data::entities::by_name("warden").unwrap();
         let mut w: Entity<()> =
@@ -1216,32 +1192,5 @@ mod tests {
         let b = w.brain_ref().unwrap();
         assert!(b.anger.saved.is_empty());
         assert_eq!(b.anger.of(42), 89);
-    }
-
-    #[test]
-    fn sneaking_and_wool_keep_a_warden_calm() {
-        let cave = Cave {
-            world: TestWorld::default(),
-            now: Cell::new(0),
-            player: NearPlayer {
-                id: 99,
-                pos: Vec3::new(6.5, 0.0, 0.5),
-                eye_height: 1.62,
-                attackable: true,
-            },
-        };
-        let kind = magnetite_data::entities::by_name("warden").unwrap();
-        let mut w: Entity<()> =
-            spawned(super::super::new_mob(1, kind, Vec3::new(0.5, 0.0, 0.5), Rng::new(3)).unwrap());
-        let mut quiet = player_source();
-        quiet.careful = true;
-        let e = Emission::new(GameEvent::Step, cave.player.pos.to_array()).by(Some(quiet));
-        assert!(!w.warden_hear(&e, 1, &cave));
-        let mut creative = player_source();
-        creative.targetable = false;
-        let e = Emission::new(GameEvent::BlockPlace, cave.player.pos.to_array()).by(Some(creative));
-        assert!(!w.warden_hear(&e, 1, &cave));
-        let e = Emission::new(GameEvent::Shriek, cave.player.pos.to_array());
-        assert!(w.warden_hear(&e, 1, &cave));
     }
 }

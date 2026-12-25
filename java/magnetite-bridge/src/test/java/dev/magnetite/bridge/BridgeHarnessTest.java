@@ -802,24 +802,6 @@ class BridgeHarnessTest {
     }
 
     @Test
-    @Order(10)
-    void benchmarks() throws Exception {
-        int calls = 100_000;
-        long elapsed = onServer(() -> {
-            long start = System.nanoTime();
-            for (int i = 0; i < calls; i++) {
-                try {
-                    upNoop.invokeExact();
-                } catch (Throwable t) {
-                    throw new IllegalStateException(t);
-                }
-            }
-            return System.nanoTime() - start;
-        });
-        System.out.printf(Locale.ROOT, "harness bench, up_noop %.1f ns%n", elapsed / (double) calls);
-    }
-
-    @Test
     @Order(11)
     void quitBroadcastsAndRetiresThePlayer() throws Exception {
         Player alex = Bukkit.getPlayerExact("Alex");

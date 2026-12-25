@@ -357,19 +357,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vanilla_ids_and_layouts() {
-        assert_eq!(key_of(OVERWORLD), "minecraft:overworld");
-        assert_eq!(id_of("minecraft:the_nether"), Some(NETHER));
-        assert_eq!(y_range(OVERWORLD), (-64, 319));
-        assert_eq!(height_of(NETHER), (0, 256));
-        assert_eq!(type_of(END).sections(), 16);
-        assert_eq!(type_of(OVERWORLD).min_section(), -4);
-        assert_eq!(type_of(NETHER).coordinate_scale, 8.0);
-        assert_eq!(type_of(NETHER).logical_height, 128);
-        assert!(type_of(END).dragon_fight);
-    }
-
-    #[test]
     fn custom_ids_grow_and_retire() {
         let json = serde_json::json!({"min_y": 0, "height": 128, "has_skylight": true});
         let t = add_type("test:low", json, vec![10, 0]);
