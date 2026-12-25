@@ -38,6 +38,14 @@ fn zombie(name: &str) -> (TestServer, i32, [i32; 3]) {
     (s, id, at)
 }
 
+// Takes the goals of a mob so that only the plugin moves it.
+fn calm(s: &mut TestServer, id: i32) {
+    let e = s.game.entities.get_mut(id).expect("the zombie");
+    let mob = e.mob_mut().expect("a mob");
+    let goals: Vec<u32> = mob.goal_infos().iter().map(|g| g.uid).collect();
+    mob.remove_goals(&goals);
+}
+
 fn numbers(out: &[u8]) -> Vec<i32> {
     let mut r = WireReader::new(out);
     let n = r.int().expect("count");
@@ -146,6 +154,7 @@ fn the_sun_burns_a_mob_now_and_then_by_day_under_the_open_sky() {
 #[test]
 fn a_plugin_walks_and_jumps_a_mob_without_a_path() {
     let (mut s, id, at) = zombie("entity-steer");
+    calm(&mut s, id);
     s.join(0, 1, false);
     let x = f64::from(at[0]);
     let to = [x + 6.5, f64::from(at[1]), f64::from(at[2]) + 0.5];
@@ -167,6 +176,7 @@ fn a_plugin_walks_and_jumps_a_mob_without_a_path() {
 #[test]
 fn a_plugin_lets_a_mob_step_sideways() {
     let (mut s, id, at) = zombie("entity-strafe");
+    calm(&mut s, id);
     s.join(0, 1, false);
     let start = s.game.entities.get(id).expect("the zombie").pos;
     for _ in 0..10 {

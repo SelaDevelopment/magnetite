@@ -109,8 +109,8 @@ pub use entity::LeashSave;
 pub use entity::{
     Body, DamageSource, Deed, Effect, Entity, Explosion, Fights, GameOp, HurtFacts, HurtHooks,
     Kill, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, Pilot, PoiHit, RaidFacts,
-    RaiderFacts, SeenItem, Shooter, Sleeper, TArg, entity_rng, is_living_kind, player_type,
-    set_hurt_hooks, spawned, unspawned,
+    RaiderFacts, SeenItem, Shooter, Sleeper, TArg, entity_rng, fix_entity_rng, is_living_kind,
+    player_type, set_hurt_hooks, spawned, unspawned,
 };
 pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};
 pub use ext::Ext;

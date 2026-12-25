@@ -16,6 +16,7 @@ use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::ChunkPos;
+use std::cell::Cell;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -1831,9 +1832,22 @@ pub enum LeashSave {
     Knot([i32; 3]),
 }
 
+thread_local! {
+    static FIXED_SEED: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Gives entities made on this thread the same random numbers on every run. For tests.
+pub fn fix_entity_rng(seed: u64) {
+    FIXED_SEED.set(Some(seed));
+}
+
 /// Seed for a fresh entity random source.
 pub fn entity_rng() -> Rng {
     static SEED: AtomicU64 = AtomicU64::new(0);
+    if let Some(n) = FIXED_SEED.get() {
+        FIXED_SEED.set(Some(n.wrapping_add(1)));
+        return Rng::new(n.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    }
     let n = SEED.fetch_add(1, Ordering::Relaxed);
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -91,6 +91,7 @@ impl TestServer {
             online_mode: false,
             plugins: false,
             native_plugins: false,
+            level_seed: "1".into(),
             level_type: "minecraft:flat".into(),
             generator_settings: BARE.into(),
             max_players: 10_000,
@@ -99,6 +100,8 @@ impl TestServer {
             ..Default::default()
         };
         edit(&mut config);
+        // Every run gets the same random numbers.
+        magnetite_entity::fix_entity_rng(1);
         let mut p = crate::prepare(config).expect("game");
         // Tests start at noon.
         p.game.world.set_day_time(6000);
