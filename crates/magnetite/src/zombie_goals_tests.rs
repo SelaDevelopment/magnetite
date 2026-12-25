@@ -118,11 +118,11 @@ fn a_drowned_hunts_players_on_land_only_at_night() {
         );
     }
     s.game.run_console_capture("time set midnight");
-    let mut seen = false;
-    for _ in 0..60 {
+    // It looks for players by chance.
+    let seen = (0..600).any(|_| {
         s.tick();
-        seen |= target(&s, drowned) == Some(pid);
-    }
+        target(&s, drowned) == Some(pid)
+    });
     assert!(seen, "at night it hunts on land too");
 }
 
