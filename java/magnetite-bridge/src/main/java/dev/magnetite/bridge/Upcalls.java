@@ -5,6 +5,7 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import com.destroystokyo.paper.exception.ServerInternalException;
 import dev.magnetite.bridge.api.Packets;
 import dev.magnetite.bridge.net.PlayerChannels;
+import dev.magnetite.bridge.server.Dispatcher;
 import dev.magnetite.bridge.server.Faults;
 import dev.magnetite.bridge.server.GameEvent;
 import dev.magnetite.bridge.server.Hooks;
@@ -188,7 +189,7 @@ final class Upcalls {
 
     // Events of clients that have not joined.
     private static final Set<Integer> NETWORK_EVENTS = Set.of(GameEvent.SERVER_PING.id(), GameEvent.CONFIGURE.id(),
-            GameEvent.CONFIGURE_ANSWER.id());
+            GameEvent.CONFIGURE_ANSWER.id(), Dispatcher.ACCOUNT);
 
     // A long result is kept for the retry of Rust.
     @SuppressWarnings("restricted")

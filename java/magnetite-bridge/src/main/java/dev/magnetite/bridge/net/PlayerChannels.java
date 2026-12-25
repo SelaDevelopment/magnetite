@@ -52,6 +52,8 @@ public final class PlayerChannels {
     public static final int EVENT_ENCRYPTION = 2;
     /** The play phase starts after the frames sent before. */
     public static final int EVENT_PLAY = 3;
+    /** The next packet from the client confirms the encryption. */
+    public static final int EVENT_CONFIRM = 4;
     /** The host call for the pipeline of a player connection. */
     public static final int PLAYER_PIPELINE = 161;
     /** The host call that says packets wait for the Server thread. */
@@ -367,6 +369,7 @@ public final class PlayerChannels {
             case EVENT_COMPRESSION -> () -> channel.compression((int) Math.max(-1, Math.min(Integer.MAX_VALUE, value)));
             case EVENT_ENCRYPTION -> channel::encryption;
             case EVENT_PLAY -> channel::enterPlay;
+            case EVENT_CONFIRM -> channel::awaitConfirm;
             default -> null;
         };
         if (task == null) {

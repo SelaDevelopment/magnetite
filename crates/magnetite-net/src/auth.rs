@@ -1,3 +1,4 @@
+use crate::Claim;
 use crate::proxy::hmac_sha256;
 use anyhow::{Context, Result, bail};
 use magnetite_protocol::crypto::{StreamKey, parse_x509_x25519, x509_x25519};
@@ -70,46 +71,67 @@ impl KeyExchange {
         if !shared.was_contributory() {
             return None;
         }
-        let mut salt = self.salt.to_be_bytes().to_vec();
-        for part in KEY_SALT {
-            salt.extend_from_slice(&part.to_be_bytes());
-        }
-        let prk = hmac_sha256(&salt, shared.as_bytes());
-        let connection = format!("a={SERVER_NAME};b={client_name};protocol={protocol}");
-        let names = format!("a={SERVER_NAME};b={client_name}");
-        let server_to_client = expand(&prk, &format!("a_to_b;{connection}"));
-        let client_to_server = expand(&prk, &format!("b_to_a;{connection}"));
-        let auth_key = expand(&prk, &format!("authenticate;{names}"));
-        let verify_key = expand(&prk, &format!("verify;{names}"));
-        let client_key = x509_x25519(&peer);
-        let mut info = Vec::with_capacity(160);
-        info.extend_from_slice(&protocol.to_be_bytes());
+        let client = (client_name, &x509_x25519(&peer)[..]);
+        let server_key = &self.public_key;
+        let shared = shared.as_bytes();
+        Some(derive(
+            shared,
+            self.salt,
+            server_key,
+            client,
+            protocol,
+            authenticate,
+        ))
+    }
+}
+
+// The keys behind a shared secret. The client goes in with its name and its key.
+fn derive(
+    shared: &[u8; 32],
+    salt: i64,
+    server_key: &[u8],
+    (client_name, client_key): (&str, &[u8]),
+    protocol: i32,
+    authenticate: bool,
+) -> SessionKeys {
+    let mut mixed = salt.to_be_bytes().to_vec();
+    for part in KEY_SALT {
+        mixed.extend_from_slice(&part.to_be_bytes());
+    }
+    let prk = hmac_sha256(&mixed, shared);
+    let connection = format!("a={SERVER_NAME};b={client_name};protocol={protocol}");
+    let names = format!("a={SERVER_NAME};b={client_name}");
+    let server_to_client = expand(&prk, &format!("a_to_b;{connection}"));
+    let client_to_server = expand(&prk, &format!("b_to_a;{connection}"));
+    let auth_key = expand(&prk, &format!("authenticate;{names}"));
+    let verify_key = expand(&prk, &format!("verify;{names}"));
+    let mut info = Vec::with_capacity(160);
+    info.extend_from_slice(&protocol.to_be_bytes());
+    info.push(SEPARATOR);
+    info.extend_from_slice(&salt.to_be_bytes());
+    info.push(SEPARATOR);
+    info.push(if authenticate { 1 } else { 2 });
+    for (name, key) in [(SERVER_NAME, server_key), (client_name, client_key)] {
         info.push(SEPARATOR);
-        info.extend_from_slice(&self.salt.to_be_bytes());
+        info.extend_from_slice(name.as_bytes());
         info.push(SEPARATOR);
-        info.push(if authenticate { 1 } else { 2 });
-        for (name, key) in [(SERVER_NAME, &self.public_key), (client_name, &client_key)] {
-            info.push(SEPARATOR);
-            info.extend_from_slice(name.as_bytes());
-            info.push(SEPARATOR);
-            info.extend_from_slice(key);
-        }
-        let integrity = hmac_sha256(&verify_key, &info);
-        let mut both = self.public_key.clone();
-        both.push(SEPARATOR);
-        both.extend_from_slice(&client_key);
-        let auth = hmac_sha256(&auth_key, &both);
-        let ivs = java_random_bytes::<32>(java_hash(&integrity));
-        let half = |key: &[u8; 32], iv: &[u8]| StreamKey {
-            key: key[..16].try_into().unwrap(),
-            iv: iv.try_into().unwrap(),
-        };
-        Some(SessionKeys {
-            integrity,
-            server_id: base32_hex(&auth[..25]),
-            inbound: half(&client_to_server, &ivs[16..]),
-            outbound: half(&server_to_client, &ivs[..16]),
-        })
+        info.extend_from_slice(key);
+    }
+    let integrity = hmac_sha256(&verify_key, &info);
+    let mut both = server_key.to_vec();
+    both.push(SEPARATOR);
+    both.extend_from_slice(client_key);
+    let auth = hmac_sha256(&auth_key, &both);
+    let ivs = java_random_bytes::<32>(java_hash(&integrity));
+    let half = |key: &[u8; 32], iv: &[u8]| StreamKey {
+        key: key[..16].try_into().unwrap(),
+        iv: iv.try_into().unwrap(),
+    };
+    SessionKeys {
+        integrity,
+        server_id: base32_hex(&auth[..25]),
+        inbound: half(&client_to_server, &ivs[16..]),
+        outbound: half(&server_to_client, &ivs[..16]),
     }
 }
 
@@ -198,15 +220,17 @@ struct MojangProperty {
 }
 
 /// Asks the session server whether the player joined. None means the session is not valid.
-pub async fn has_joined(
+pub(crate) async fn has_joined(
     http: &reqwest::Client,
-    name: &str,
-    hash: &str,
-    ip: Option<&str>,
+    claim: &Claim,
 ) -> Result<Option<GameProfile>> {
     let url = "https://sessionserver.mojang.com/session/minecraft/hasJoined";
-    let mut query = vec![("username", name), ("serverId", hash)];
-    if let Some(ip) = ip {
+    let ip = claim.ip.map(|ip| ip.to_string());
+    let mut query = vec![
+        ("username", claim.name.as_str()),
+        ("serverId", claim.digest.as_str()),
+    ];
+    if let Some(ip) = &ip {
         query.push(("ip", ip));
     }
     let resp = http.get(url).query(&query).send().await?;
@@ -239,6 +263,25 @@ fn found(status: StatusCode) -> Result<bool> {
         s if s.is_client_error() => Ok(false),
         s => bail!("session server answered with status {s}"),
     }
+}
+
+/// What a client answers to a key request and the keys it goes on with.
+#[cfg(test)]
+pub(crate) fn answer(server_key: &[u8], salt: i64, name: &str) -> (Vec<u8>, SessionKeys) {
+    let secret = StaticSecret::from([9; 32]);
+    let own = x509_x25519(PublicKey::from(&secret).as_bytes());
+    let peer = PublicKey::from(parse_x509_x25519(server_key).unwrap());
+    let shared = secret.diffie_hellman(&peer);
+    let protocol = magnetite_data::version::PROTOCOL_VERSION;
+    let keys = derive(
+        shared.as_bytes(),
+        salt,
+        server_key,
+        (name, &own),
+        protocol,
+        true,
+    );
+    (own, keys)
 }
 
 #[cfg(test)]

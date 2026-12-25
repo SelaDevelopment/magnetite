@@ -12,7 +12,7 @@ use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_jvm::{Bridge, EventKind};
 use magnetite_net::configure::{Answer, Caller, Configuring, ConnectionHook, Place, Shake, Shaken};
-use magnetite_net::{Link, LoginGate};
+use magnetite_net::{Account, Claim, Link, LoginGate};
 use magnetite_protocol::packets::{ServerLinkEntry, ServerLinkKind};
 use magnetite_protocol::types::GameProfile;
 use magnetite_text::Component;
@@ -325,6 +325,18 @@ fn kicked() -> Component {
 }
 
 impl LoginGate for Gate {
+    fn account(&self, claim: &Claim) -> Account {
+        let Some(bridge) = self.host.bridge.get() else {
+            return Account::Unasked;
+        };
+        match bridge.event(ev::ACCOUNT, &pack_claim(claim)) {
+            Some(answer) if !answer.is_empty() => {
+                read_account(&answer).unwrap_or(Account::Unreachable)
+            }
+            _ => Account::Unasked,
+        }
+    }
+
     fn login(&self, caller: &Caller) -> Result<GameProfile, Box<Component>> {
         let mut profile = caller.profile.clone();
         let mut verdict = Verdict::default();
@@ -392,19 +404,37 @@ impl Verdict {
     }
 }
 
+// The question about an account. The address is empty when nobody checks it.
+fn pack_claim(claim: &Claim) -> Vec<u8> {
+    let ip = claim.ip.map(|ip| ip.to_string()).unwrap_or_default();
+    let mut w = WireWriter::new();
+    w.str(&claim.name).str(&claim.digest).str(&ip);
+    w.finish()
+}
+
+fn read_profile(r: &mut WireReader<'_>) -> Option<GameProfile> {
+    Some(GameProfile {
+        name: r.str()?.to_owned(),
+        id: Uuid::from_u64_pair(r.long()? as u64, r.long()? as u64),
+        properties: read_properties(r).ok()?,
+    })
+}
+
+// What the session service of a plugin answered.
+fn read_account(answer: &[u8]) -> Option<Account> {
+    let mut r = WireReader::new(answer);
+    Some(match r.int()? {
+        1 => Account::Known(read_profile(&mut r)?),
+        2 => Account::Refused,
+        _ => Account::Unreachable,
+    })
+}
+
 // The profile to join with and the verdict.
 fn read_pre_login(answer: &[u8]) -> Option<(GameProfile, Verdict)> {
     let mut r = WireReader::new(answer);
-    let name = r.str()?.to_owned();
-    let id = Uuid::from_u64_pair(r.long()? as u64, r.long()? as u64);
-    let properties = read_properties(&mut r).ok()?;
-    let verdict = Verdict::read(&mut r)?;
-    let profile = GameProfile {
-        id,
-        name,
-        properties,
-    };
-    Some((profile, verdict))
+    let profile = read_profile(&mut r)?;
+    Some((profile, Verdict::read(&mut r)?))
 }
 
 /// Runs the connection listeners of plugins for the network layer.

@@ -327,6 +327,46 @@ fn players_enter_where_plugins_want_them() {
 }
 
 #[test]
+fn an_account_question_is_three_texts() {
+    let mut claim = Claim {
+        name: "p0".into(),
+        digest: "ABC".into(),
+        ip: Some([10, 0, 0, 9].into()),
+    };
+    for ip in ["10.0.0.9", ""] {
+        let bytes = pack_claim(&claim);
+        let mut r = WireReader::new(&bytes);
+        assert_eq!(
+            [r.str(), r.str(), r.str()],
+            [Some("p0"), Some("ABC"), Some(ip)]
+        );
+        assert!(r.is_empty());
+        claim.ip = None;
+    }
+}
+
+#[test]
+fn accounts_read_back() {
+    let mut w = WireWriter::new();
+    w.int(1).str("Owner");
+    write_uuid(&mut w, Uuid::from_u128(3));
+    write_properties(&mut w, &caller("p0").profile.properties);
+    let Some(Account::Known(profile)) = read_account(&w.finish()) else {
+        panic!("no account");
+    };
+    assert_eq!(
+        (profile.name.as_str(), profile.id),
+        ("Owner", Uuid::from_u128(3))
+    );
+    assert_eq!(profile.properties.len(), 1);
+    for (code, account) in [(2, Account::Refused), (3, Account::Unreachable)] {
+        let mut w = WireWriter::new();
+        w.int(code);
+        assert_eq!(read_account(&w.finish()), Some(account));
+    }
+}
+
+#[test]
 fn payloads_read_back() {
     let mut w = WireWriter::new();
     write_caller(&mut w, &caller("p0"));

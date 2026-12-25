@@ -64,6 +64,7 @@ public final class PlayerChannel extends AbstractChannel {
     private volatile boolean quiet;
     private volatile boolean faulted;
     private volatile boolean playing;
+    private boolean confirms;
     private volatile @Nullable ConnectionHandler packetHandler;
     // Batches and events on their way over the Server thread.
     private final AtomicInteger waiting = new AtomicInteger();
@@ -421,6 +422,16 @@ public final class PlayerChannel extends AbstractChannel {
 
     /** Adds the vanilla cipher handlers. Call it on the event loop after the key packet. */
     void encryption() {
+        addCipherHandlers();
+        sink.emit(connection, FrameSink.ENCRYPTION, 0, List.of());
+    }
+
+    /** Adds the vanilla cipher handlers with the next packet from the client. */
+    void awaitConfirm() {
+        confirms = true;
+    }
+
+    private void addCipherHandlers() {
         ChannelPipeline pipeline = real();
         if (pipeline.get("decrypt") == null && pipeline.get("splitter") != null) {
             pipeline.addBefore("splitter", "decrypt", new VanillaHandler());
@@ -428,7 +439,6 @@ public final class PlayerChannel extends AbstractChannel {
         if (pipeline.get("encrypt") == null && pipeline.get("prepender") != null) {
             pipeline.addBefore("prepender", "encrypt", new VanillaHandler());
         }
-        sink.emit(connection, FrameSink.ENCRYPTION, 0, List.of());
     }
 
     /** Encrypts one direction from here on with a key a plugin agreed on with the client. */
@@ -502,6 +512,10 @@ public final class PlayerChannel extends AbstractChannel {
         try {
             if (!open || faulted) {
                 return;
+            }
+            if (confirms) {
+                confirms = false;
+                addCipherHandlers();
             }
             if (session == null && msg instanceof ByteBuf frame) {
                 sink.emit(connection, FrameSink.TO_SERVER, 0, List.of(frame));

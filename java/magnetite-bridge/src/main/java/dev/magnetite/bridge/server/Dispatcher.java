@@ -40,6 +40,7 @@ import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.inventory.MenuTop;
 import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.map.MapPusher;
+import dev.magnetite.bridge.net.PacketLayer;
 import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.vanilla.LiveTick;
 import dev.magnetite.bridge.vanilla.OwnEntities;
@@ -100,6 +101,9 @@ public final class Dispatcher implements UpcallHandler {
         if (kind == HAS_PERMISSION) {
             return hasPermission(new Wire.Reader(payload));
         }
+        if (kind == ACCOUNT) {
+            return account(new Wire.Reader(payload));
+        }
         // The ping arrives on a network thread and must not touch the Server thread event state.
         if (kind == GameEvent.SERVER_PING.id()) {
             try {
@@ -116,6 +120,18 @@ public final class Dispatcher implements UpcallHandler {
     private byte[] hasPermission(Wire.Reader in) {
         MagnetitePlayer player = server.players().get(in.i32());
         return new byte[]{(byte) (player == null ? 0 : player.hasPermission(in.text()) ? 1 : 2)};
+    }
+
+    // Name, digest and an optional address. Empty when Rust checks the account itself.
+    private static byte[] account(Wire.Reader in) {
+        PacketLayer layer = PlayerChannels.layer();
+        if (layer == null) {
+            return new byte[0];
+        }
+        String name = in.text();
+        String digest = in.text();
+        String address = in.text();
+        return layer.account(name, digest, address.isEmpty() ? null : InetAddress.ofLiteral(address));
     }
 
     @Override
@@ -425,6 +441,9 @@ public final class Dispatcher implements UpcallHandler {
 
     // The event id that asks a permission instead.
     private static final int HAS_PERMISSION = 511;
+
+    /** The event id that asks for an account instead. It comes from network threads. */
+    public static final int ACCOUNT = 512;
 
     // The answer for a player command a listener cancelled.
     private static final int CANCELLED = 2;

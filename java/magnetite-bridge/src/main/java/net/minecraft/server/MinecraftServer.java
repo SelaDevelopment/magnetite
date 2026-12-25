@@ -83,6 +83,8 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     private final ServerTickRateManager tickRate = LiveTickRate.make();
     private volatile @Nullable PlayerList players;
     private volatile @Nullable SavedDataStorage storage;
+    /** The account services. Plugins may put others in place. */
+    protected volatile Services services = LiveServices.create();
 
     /** Creates the server object. */
     protected MinecraftServer(CraftServer server) {
@@ -119,7 +121,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
 
     /** Returns the account services. */
     public Services services() {
-        return LiveServices.get();
+        return services;
     }
 
     /** Returns the registries clients get. */

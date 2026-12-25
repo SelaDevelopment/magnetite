@@ -36,6 +36,8 @@ pub enum PipeEvent {
     Compression(Option<usize>),
     /// Encryption starts.
     Encryption,
+    /// The next packet from the client confirms the encryption.
+    Confirm,
     /// The connection enters the play phase.
     Play,
 }
@@ -442,9 +444,14 @@ impl Wire {
         self.keys.load(Ordering::Acquire) & (KEYS_CLOSED | KEY_ASKED | INBOUND_KEY) == KEY_ASKED
     }
 
-    /// Takes no more keys from plugins. True when they gave one before.
-    pub(crate) fn close_keys(&self) -> bool {
-        self.keys.fetch_or(KEYS_CLOSED, Ordering::AcqRel) & (INBOUND_KEY | OUTBOUND_KEY) != 0
+    /// The directions that plugins encrypted so far.
+    pub(crate) fn keys(&self) -> Keys {
+        Keys::of(self.keys.load(Ordering::Acquire))
+    }
+
+    /// Takes no more keys from plugins. Returns the directions they encrypted before.
+    pub(crate) fn close_keys(&self) -> Keys {
+        Keys::of(self.keys.fetch_or(KEYS_CLOSED, Ordering::AcqRel))
     }
 
     pub(crate) fn is_closed(&self) -> bool {
@@ -467,6 +474,24 @@ impl Wire {
         self.ending.notify_one();
         self.event(PipeEvent::Close);
         let _ = self.down.send(Down::Deadline);
+    }
+}
+
+/// The directions of a connection that plugins encrypted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Keys {
+    None,
+    One,
+    Both,
+}
+
+impl Keys {
+    fn of(bits: u8) -> Self {
+        match bits & (INBOUND_KEY | OUTBOUND_KEY) {
+            0 => Self::None,
+            INBOUND_KEY | OUTBOUND_KEY => Self::One,
+            _ => Self::Both,
+        }
     }
 }
 
@@ -652,7 +677,7 @@ mod tests {
                     emit(id, EMIT_COMPRESSION, t.map_or(-1, |t| t as i64), &[])
                 }
                 PipeEvent::Encryption => emit(id, EMIT_ENCRYPTION, 0, &[]),
-                PipeEvent::Play => 0,
+                PipeEvent::Play | PipeEvent::Confirm => 0,
             };
         }
     }
@@ -902,7 +927,7 @@ mod tests {
         for (asked, closed) in [(false, false), (true, false), (true, true)] {
             let ((mut sr, mut sw), (mut cr, mut cw)) = pair(true, false).await;
             if closed {
-                assert!(!sr.close_keys());
+                assert_eq!(sr.close_keys(), Keys::None);
             }
             let question = login::clientbound::KEY as u8 - u8::from(asked);
             sw.push_raw(&[question]);

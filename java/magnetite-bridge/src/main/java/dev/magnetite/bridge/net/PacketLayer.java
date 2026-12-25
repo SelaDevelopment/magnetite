@@ -5,6 +5,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelPipeline;
+import java.net.InetAddress;
 import java.util.List;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
@@ -24,6 +25,9 @@ public interface PacketLayer {
 
     /** Makes the listener of a player who has not joined. */
     ServerCommonPacketListenerImpl pending(ConnectionHandler handler, PlayerProfile profile);
+
+    /** Checks an account with the session service of a plugin. Empty when no plugin put one in place. */
+    byte[] account(String name, String digest, @Nullable InetAddress address);
 
     /** Returns the listener of a player in the game. */
     @Nullable ServerCommonPacketListenerImpl playing(CraftPlayer player);

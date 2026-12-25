@@ -184,6 +184,38 @@ class StreamKeyTest {
     }
 
     @Test
+    void theCipherHandlersOfTheServerComeWithTheConfirmation() throws InterruptedException {
+        BlockingQueue<List<String>> names = new LinkedBlockingQueue<>();
+        ChannelInitializeListenerHolder.addListener(KEY, channel -> channel.pipeline().addBefore("packet_handler",
+                "plugin", new ChannelInboundHandlerAdapter() {
+                    @Override
+                    public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                        ctx.fireChannelRead(msg);
+                        // A translator with keys of its own takes both away right after the packet.
+                        names.add(ctx.pipeline().names());
+                        if (ctx.pipeline().get("decrypt") != null) {
+                            ctx.pipeline().remove("decrypt");
+                            ctx.pipeline().remove("encrypt");
+                        }
+                    }
+                }));
+        assertTrue(PlayerChannels.open(id, HERE, new InetSocketAddress("127.0.0.1", 25565)));
+        assertEquals(FrameSink.OPENED, next().kind());
+        byte[] frame = {1, 0, 0, 0, 7};
+        for (boolean confirms : new boolean[] {false, true, false}) {
+            if (confirms) {
+                PlayerChannels.event(id, PlayerChannels.EVENT_CONFIRM, 0);
+            }
+            PlayerChannels.frames(id, PlayerChannels.FROM_CLIENT, MemorySegment.ofArray(frame));
+            assertEquals(FrameSink.TO_SERVER, next().kind());
+            List<String> now = names.poll(5, TimeUnit.SECONDS);
+            assertNotNull(now);
+            assertEquals(confirms, now.contains("decrypt"));
+            assertEquals(confirms, now.contains("encrypt"));
+        }
+    }
+
+    @Test
     void handlersWithOtherCiphersStay() throws InterruptedException {
         AtomicReference<ChannelHandler> own = new AtomicReference<>();
         open(ctx -> {

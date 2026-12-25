@@ -270,6 +270,9 @@ pub struct Verdict {
 /// Asks a permission of a player. No plugin listens to it.
 pub const HAS_PERMISSION: u16 = 511;
 
+/// Asks the session service of a plugin for an account. No plugin listens to it.
+pub const ACCOUNT: u16 = 512;
+
 impl Verdict {
     /// Splits the result bytes of Bridge::event.
     pub fn parse(mut bytes: Vec<u8>) -> Self {

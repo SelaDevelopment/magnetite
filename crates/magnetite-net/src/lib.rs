@@ -44,7 +44,7 @@ use magnetite_protocol::packets::play::{self, DisconnectPlay, StartConfiguration
 use magnetite_protocol::types::GameProfile;
 use magnetite_protocol::{Packet, State};
 use magnetite_text::Component;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -326,8 +326,37 @@ pub trait PacketTap: Send + Sync {
     }
 }
 
+/// The account a client says it owns.
+#[derive(Debug, Clone)]
+pub struct Claim {
+    /// Account name.
+    pub name: String,
+    /// What the client told the session server.
+    pub digest: String,
+    /// The address the session server has to know as well.
+    pub ip: Option<IpAddr>,
+}
+
+/// What the session service of a plugin says about an account.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Account {
+    /// No plugin has a service of its own.
+    Unasked,
+    /// The client owns this account.
+    Known(GameProfile),
+    /// The client does not own the account.
+    Refused,
+    /// The service did not answer.
+    Unreachable,
+}
+
 /// Decides whether a player may join. Runs on a blocking worker.
 pub trait LoginGate: Send + Sync {
+    /// Asks the session service of a plugin for the account of a client.
+    fn account(&self, _claim: &Claim) -> Account {
+        Account::Unasked
+    }
+
     /// Lets plugins see a login first. Returns the profile to join with or the reason of a refusal.
     fn login(&self, caller: &configure::Caller) -> Result<GameProfile, Box<Component>>;
 

@@ -1,7 +1,7 @@
 use crate::TapVerdict;
 use crate::early::Ears;
 use crate::flight::Ticket;
-use crate::pipe::{self, PipeEvent, PipeFault, Up, Wire};
+use crate::pipe::{self, Keys, PipeEvent, PipeFault, Up, Wire};
 use crate::terms::Terms;
 use magnetite_data::packets::login;
 use magnetite_protocol::crypto::{Cfb8, StreamKey};
@@ -281,9 +281,15 @@ impl Reader {
         self.input.starts = Some((id, threshold));
     }
 
-    /// Takes no more keys from plugins. True when they encrypted the connection before.
-    pub(crate) fn close_keys(&self) -> bool {
-        self.hook.as_ref().is_some_and(|h| h.wire.close_keys())
+    /// The directions that plugins encrypted so far.
+    pub(crate) fn keys(&self) -> Keys {
+        self.hook.as_ref().map_or(Keys::None, |h| h.wire.keys())
+    }
+
+    /// Takes no more keys from plugins. Returns the directions they encrypted before.
+    pub(crate) fn close_keys(&self) -> Keys {
+        let hook = self.hook.as_ref();
+        hook.map_or(Keys::None, |h| h.wire.close_keys())
     }
 
     /// Reads nothing after the next packet with this id until encryption starts.
@@ -330,6 +336,13 @@ impl Writer {
     // The compression threshold and whether the socket is encrypted.
     pub(crate) fn codec(&self) -> (Option<usize>, bool) {
         (self.threshold, self.cipher.is_some())
+    }
+
+    // Tells the plugin pipeline that the next packet from the client confirms the encryption.
+    pub(crate) fn await_confirm(&self) {
+        if let Sink::Wire(wire) = &self.sink {
+            wire.event(PipeEvent::Confirm);
+        }
     }
 
     // Tells the plugin pipeline that play starts after the packets queued so far.

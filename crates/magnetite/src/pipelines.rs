@@ -37,6 +37,7 @@ impl Pipelines for JvmPipelines {
             PipeEvent::Compression(t) => (1, t.map_or(-1, |t| t as i64)),
             PipeEvent::Encryption => (2, 0),
             PipeEvent::Play => (3, 0),
+            PipeEvent::Confirm => (4, 0),
         };
         self.0.channel_event(id, kind, value);
     }

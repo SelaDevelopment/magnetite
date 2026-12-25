@@ -27,6 +27,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -310,6 +311,11 @@ class PlayerChannelTest {
         @Override
         public ServerCommonPacketListenerImpl pending(ConnectionHandler handler, PlayerProfile profile) {
             throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public byte[] account(String name, String digest, @Nullable InetAddress address) {
+            return new byte[0];
         }
 
         @Override

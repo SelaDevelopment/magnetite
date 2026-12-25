@@ -17,6 +17,7 @@ import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelPipeline;
 import io.netty.util.concurrent.FastThreadLocal;
 import java.lang.reflect.RecordComponent;
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -105,6 +106,11 @@ final class VanillaLayer implements PacketLayer {
     @Override
     public PacketLayer.Session session(boolean play) {
         return new Session(play ? Protocols.PLAY : Protocols.HANDSHAKE);
+    }
+
+    @Override
+    public byte[] account(String name, String digest, @Nullable InetAddress address) {
+        return SessionCheck.ask(name, digest, address);
     }
 
     @Override

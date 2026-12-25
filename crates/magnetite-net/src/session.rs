@@ -1,5 +1,5 @@
 use crate::about::{About, REGISTER, UNREGISTER};
-use crate::auth::{KeyExchange, SERVER_NAME};
+use crate::auth::{KeyExchange, SERVER_NAME, has_joined};
 use crate::chat::{self, ChatState, SessionChange, SessionData, Verified};
 use crate::chunk_pace::ChunkPace;
 use crate::configure::{
@@ -7,11 +7,12 @@ use crate::configure::{
 };
 use crate::conn::split_id;
 use crate::early::{self, Early};
+use crate::pipe::Keys;
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
 use crate::terms::{self, Start, Terms};
 use crate::{
-    Join, Link, Net, Out, PacketTap, Reader, Refused, Seat, Writer, legacy, offline_uuid, plain,
-    split,
+    Account, Claim, Join, Link, Net, Out, PacketTap, Reader, Refused, Seat, Writer, legacy,
+    offline_uuid, plain, split,
 };
 use anyhow::{Context, Result, bail, ensure};
 use magnetite_data::network::{self, FromTags};
@@ -768,7 +769,7 @@ async fn login_phase(
             f.profile
         }
         (None, true) => {
-            if r.close_keys() {
+            if r.keys() != Keys::None {
                 return Err(illegal_state("The connection is already encrypted"));
             }
             let exchange = KeyExchange::new();
@@ -793,15 +794,17 @@ async fn login_phase(
                 tracing::warn!("Signature mismatch, potential tampering detected!");
                 return Err(illegal_state("Protocol error"));
             }
-            let ip = net.config.prevent_proxy.then(|| addr.ip().to_string());
-            let profile = match crate::auth::has_joined(
-                &net.http,
-                &hello.name,
-                &keys.server_id,
-                ip.as_deref(),
-            )
-            .await
-            {
+            // A plugin that translates packets agrees on other keys with the client.
+            let theirs = r.close_keys();
+            if theirs == Keys::One {
+                return Err(illegal_state("Only one direction is encrypted"));
+            }
+            let claim = Claim {
+                name: hello.name.clone(),
+                digest: keys.server_id.clone(),
+                ip: net.config.prevent_proxy.then(|| addr.ip()),
+            };
+            let profile = match account(net, claim).await {
                 Ok(Some(p)) => p,
                 Ok(None) => {
                     tracing::error!(
@@ -818,6 +821,7 @@ async fn login_phase(
                 }
             };
             // Both sides switch to encryption once the client confirms it did.
+            w.await_confirm();
             w.send(&ApplyOptions {
                 options: OPTION_ENCRYPTION,
             })
@@ -826,8 +830,10 @@ async fn login_phase(
             if id != login::serverbound::OPTIONS_APPLIED {
                 return Err(unexpected_login(id));
             }
-            r.enable_encryption(&keys.inbound);
-            w.enable_encryption(&keys.outbound);
+            if theirs == Keys::None {
+                r.enable_encryption(&keys.inbound);
+                w.enable_encryption(&keys.outbound);
+            }
             profile
         }
         (None, false) => GameProfile {
@@ -891,6 +897,20 @@ async fn login_phase(
         w.set_threshold(threshold);
     }
     Ok(Joined { caller, key })
+}
+
+// The account of a client. None means that the client does not own it.
+async fn account(net: &Net, claim: Claim) -> Result<Option<GameProfile>> {
+    if let Some(gate) = net.gate.get().cloned() {
+        let asked = claim.clone();
+        match spawn_blocking(move || gate.account(&asked)).await? {
+            Account::Unasked => {}
+            Account::Known(profile) => return Ok(Some(profile)),
+            Account::Refused => return Ok(None),
+            Account::Unreachable => bail!("the session service of a plugin did not answer"),
+        }
+    }
+    has_joined(&net.http, &claim).await
 }
 
 // Waits for a check whose listeners may ask the client for cookies.
@@ -2867,7 +2887,7 @@ mod tests {
                 E::Close => (crate::pipe::EMIT_CLOSED, 0),
                 E::Compression(t) => (crate::pipe::EMIT_COMPRESSION, t.map_or(-1, |t| t as i64)),
                 E::Encryption => (crate::pipe::EMIT_ENCRYPTION, 0),
-                E::Play => return,
+                E::Play | E::Confirm => return,
             };
             crate::pipe::emit(id, kind, value, &[]);
         }
@@ -3222,6 +3242,10 @@ mod terms_tests;
 #[cfg(test)]
 #[path = "key_tests.rs"]
 mod key_tests;
+
+#[cfg(test)]
+#[path = "online_tests.rs"]
+mod online_tests;
 
 #[cfg(test)]
 #[path = "about_tests.rs"]
