@@ -647,21 +647,6 @@ fn load_recursive(
     Some(e)
 }
 
-// Ids listed in the chunks a box touches.
-fn ids_in<A: ChunkAccess>(level: &GameLevel<'_, A>, min: [f64; 3], max: [f64; 3]) -> Vec<i32> {
-    let mut out = Vec::new();
-    let (x0, x1) = (mth::floor(min[0] - 2.0) >> 4, mth::floor(max[0] + 2.0) >> 4);
-    let (z0, z1) = (mth::floor(min[2] - 2.0) >> 4, mth::floor(max[2] + 2.0) >> 4);
-    for cx in x0..=x1 {
-        for cz in z0..=z1 {
-            if let Some(c) = level.chunk_ref(ChunkPos::new(cx, cz)) {
-                out.extend_from_slice(&c.entities);
-            }
-        }
-    }
-    out
-}
-
 /// True when a boat or another solid entity of a world is in a box.
 pub(crate) fn solid_in(store: &Store<GameEntity>, dim: u8, b: &Aabb) -> bool {
     store.solid().iter().any(|&id| {
@@ -695,8 +680,7 @@ pub(crate) fn player_near<A: ChunkAccess>(
     };
     if (0.0..=LEASE_RANGE).contains(&range) {
         let r = range;
-        let ids = ids_in(
-            level,
+        let ids = level.entity_ids(
             [at[0] - r, at[1] - r, at[2] - r],
             [at[0] + r, at[1] + r, at[2] + r],
         );
@@ -788,7 +772,8 @@ impl<'w, 'a, A: ChunkAccess> World<'w, 'a, A> {
             .count();
         let min = [b.min.x, b.min.y, b.min.z];
         let max = [b.max.x, b.max.y, b.max.z];
-        ids_in(self.level, min, max)
+        self.level
+            .entity_ids(min, max)
             .into_iter()
             .filter(|&id| {
                 store.published(id).map(|p| p.read()).is_some_and(|s| {
@@ -852,8 +837,7 @@ impl<A: ChunkAccess> SpawnLevel for World<'_, '_, A> {
             return false;
         };
         let r = range;
-        let ids = ids_in(
-            self.level,
+        let ids = self.level.entity_ids(
             [at.x - r, at.y - r, at.z - r],
             [at.x + r, at.y + r, at.z + r],
         );
@@ -877,7 +861,7 @@ impl<A: ChunkAccess> SpawnLevel for World<'_, '_, A> {
         };
         let min = [b.min.x, b.min.y, b.min.z];
         let max = [b.max.x, b.max.y, b.max.z];
-        ids_in(self.level, min, max).into_iter().any(|id| {
+        self.level.entity_ids(min, max).into_iter().any(|id| {
             let Some(s) = store.published(id).map(|p| p.read()) else {
                 return false;
             };
@@ -892,7 +876,7 @@ impl<A: ChunkAccess> SpawnLevel for World<'_, '_, A> {
     fn free_chicken(&self, b: &Aabb) -> Option<i32> {
         let store = self.level.store()?;
         let (min, max) = (b.min.to_array(), b.max.to_array());
-        chicken_in(store, ids_in(self.level, min, max), self.level.dim(), b)
+        chicken_in(store, self.level.entity_ids(min, max), self.level.dim(), b)
     }
 
     fn collides(&self, b: &Aabb) -> bool {

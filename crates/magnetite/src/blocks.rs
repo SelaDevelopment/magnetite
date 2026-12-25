@@ -1,5 +1,6 @@
 // Block behaviour on the game world.
 
+use crate::chunk_area::ChunkArea;
 use crate::environment::Moment;
 use crate::game::{Game, GameEntity};
 use crate::spawning::mob_spawner;
@@ -300,6 +301,8 @@ pub(crate) trait ChunkAccess {
     fn chunk(&self, pos: ChunkPos) -> Option<&Chunk>;
     /// Exclusive chunk.
     fn chunk_mut(&mut self, pos: ChunkPos) -> Option<&mut Chunk>;
+    /// Visits the chunks of an area that hold entities to look at.
+    fn each_in(&self, area: ChunkArea, visit: impl FnMut(&Chunk));
 }
 
 impl ChunkAccess for TileLease<'_> {
@@ -309,6 +312,14 @@ impl ChunkAccess for TileLease<'_> {
 
     fn chunk_mut(&mut self, pos: ChunkPos) -> Option<&mut Chunk> {
         TileLease::chunk_mut(self, pos).ok().flatten()
+    }
+
+    fn each_in(&self, area: ChunkArea, mut visit: impl FnMut(&Chunk)) {
+        area.in_lease(self.tile()).each(|p| {
+            if let Ok(Some(c)) = TileLease::chunk(self, p) {
+                visit(c);
+            }
+        });
     }
 }
 
@@ -320,6 +331,10 @@ impl ChunkAccess for ChunkMap {
 
     fn chunk_mut(&mut self, pos: ChunkPos) -> Option<&mut Chunk> {
         self.get_mut(&pos).map(|c| c.inner_mut())
+    }
+
+    fn each_in(&self, area: ChunkArea, visit: impl FnMut(&Chunk)) {
+        area.each_loaded(self, visit);
     }
 }
 
@@ -550,23 +565,13 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
         }
     }
 
-    fn entity_ids(&self, min: [f64; 3], max: [f64; 3]) -> Vec<i32> {
+    /// Ids listed in the chunks around a box.
+    pub(crate) fn entity_ids(&self, min: [f64; 3], max: [f64; 3]) -> Vec<i32> {
         let mut out = Vec::new();
-        let (x0, x1) = (
-            ((min[0] - 2.0).floor() as i32) >> 4,
-            ((max[0] + 2.0).floor() as i32) >> 4,
-        );
-        let (z0, z1) = (
-            ((min[2] - 2.0).floor() as i32) >> 4,
-            ((max[2] + 2.0).floor() as i32) >> 4,
-        );
-        for cx in x0..=x1 {
-            for cz in z0..=z1 {
-                if let Some(c) = self.chunks.chunk(ChunkPos::new(cx, cz)) {
-                    out.extend_from_slice(&c.entities);
-                }
-            }
-        }
+        let area = Aabb::new(Vec3::from_array(min), Vec3::from_array(max));
+        self.chunks.each_in(ChunkArea::around(&area), |c| {
+            out.extend_from_slice(&c.entities);
+        });
         out
     }
 

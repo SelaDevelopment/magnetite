@@ -1,6 +1,7 @@
 // Vanilla explosions for tnt, creepers, fireballs and other sources.
 
 use crate::blocks::ChunkAccess;
+use crate::chunk_area::ChunkArea;
 use crate::game::Game;
 use magnetite_block::asks::Primer;
 use magnetite_block::{BeesOut, Level as _, flags};
@@ -611,13 +612,9 @@ impl Game {
         let area =
             Aabb::new(ex.pos, ex.pos).inflate(diameter + 1.0, diameter + 1.0, diameter + 1.0);
         let mut ids = Vec::new();
-        for cx in (mth::floor(area.min.x) >> 4)..=(mth::floor(area.max.x) >> 4) {
-            for cz in (mth::floor(area.min.z) >> 4)..=(mth::floor(area.max.z) >> 4) {
-                if let Some(c) = ChunkAccess::chunk(&self.chunks, ChunkPos::new(cx, cz)) {
-                    ids.extend_from_slice(&c.entities);
-                }
-            }
-        }
+        ChunkArea::under(&area).each_loaded(&self.chunks, |c| {
+            ids.extend_from_slice(&c.entities);
+        });
         let kind = if ex.by_player {
             DamageSource::kind_of("minecraft:player_explosion")
         } else {

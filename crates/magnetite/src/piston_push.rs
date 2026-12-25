@@ -1,12 +1,12 @@
 // Entities moved by piston blocks.
 
+use crate::chunk_area::ChunkArea;
 use crate::explosion::Reader;
 use crate::game::{Game, GameEntity};
 use magnetite_block::{Dir, PistonPush};
 use magnetite_entity::{
     Aabb, BlockView, Edges, Vec3, collect_boxes_for, collide_with_shapes, move_box_for, mth,
 };
-use magnetite_world::ChunkPos;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 
@@ -131,22 +131,9 @@ impl Game {
     /// Entities of the active world whose box touches an area.
     pub(crate) fn ids_in(&self, area: &Aabb) -> Vec<i32> {
         let mut out = Vec::new();
-        let (x0, x1) = (
-            mth::floor(area.min.x - 2.0) >> 4,
-            mth::floor(area.max.x + 2.0) >> 4,
-        );
-        let (z0, z1) = (
-            mth::floor(area.min.z - 2.0) >> 4,
-            mth::floor(area.max.z + 2.0) >> 4,
-        );
-        for cx in x0..=x1 {
-            for cz in z0..=z1 {
-                if let Some(cell) = self.chunks.get(&ChunkPos::new(cx, cz)) {
-                    // Safe because the commit phase runs while no stage touches chunks.
-                    out.extend_from_slice(&unsafe { cell.get() }.entities);
-                }
-            }
-        }
+        ChunkArea::around(area).each_loaded(&self.chunks, |c| {
+            out.extend_from_slice(&c.entities);
+        });
         out.retain(|&id| {
             self.entities.published(id).is_some()
                 // Safe because entities do not tick during the commit phase.

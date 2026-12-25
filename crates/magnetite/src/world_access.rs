@@ -373,6 +373,14 @@ impl crate::blocks::ChunkAccess for ReadOnly {
     fn chunk_mut(&mut self, _pos: ChunkPos) -> Option<&mut magnetite_world::Chunk> {
         None
     }
+
+    // A level that only reads blocks knows no entities.
+    fn each_in(
+        &self,
+        _area: crate::chunk_area::ChunkArea,
+        _visit: impl FnMut(&magnetite_world::Chunk),
+    ) {
+    }
 }
 
 // World facts for a level that only reads blocks.

@@ -1,5 +1,6 @@
 // The game side of villager brains.
 
+use crate::chunk_area::ChunkArea;
 use crate::game::Game;
 use crate::mob_world::GameSpawn;
 use crate::plugin_events::pre_spawn;
@@ -12,7 +13,6 @@ use magnetite_entity::{Aabb, Effect, GameOp, Rng, Vec3, entity_rng, mth, new_mob
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::EntityEvent;
 use magnetite_protocol::types::{MetaValue, VillagerData};
-use magnetite_world::ChunkPos;
 use std::sync::Arc;
 
 /// True for the block id of a bell.
@@ -179,35 +179,21 @@ impl Game {
     /// Ids of living entities of some types whose box touches an area.
     pub(crate) fn living_in(&self, area: &Aabb, wanted: impl Fn(u32) -> bool) -> Vec<i32> {
         let mut out = Vec::new();
-        let (x0, x1) = (
-            mth::floor(area.min.x - 2.0) >> 4,
-            mth::floor(area.max.x + 2.0) >> 4,
-        );
-        let (z0, z1) = (
-            mth::floor(area.min.z - 2.0) >> 4,
-            mth::floor(area.max.z + 2.0) >> 4,
-        );
-        for cx in x0..=x1 {
-            for cz in z0..=z1 {
-                let Some(c) = self.chunks.get(&ChunkPos::new(cx, cz)) else {
+        ChunkArea::around(area).each_loaded(&self.chunks, |c| {
+            for &id in &c.entities {
+                let Some(s) = self.entities.published(id).map(|p| p.read()) else {
                     continue;
                 };
-                // Safe because this runs in the serial commit phase.
-                for &id in &unsafe { c.get() }.entities {
-                    let Some(s) = self.entities.published(id).map(|p| p.read()) else {
-                        continue;
-                    };
-                    if !wanted(s.kind) || !s.alive {
-                        continue;
-                    }
-                    let info = magnetite_data::entities::by_id(s.kind);
-                    let (w, h) = info.map_or((0.6, 1.95), |k| (k.width, k.height));
-                    if Aabb::of_entity(Vec3::new(s.x, s.y, s.z), w, h).intersects(area) {
-                        out.push(id);
-                    }
+                if !wanted(s.kind) || !s.alive {
+                    continue;
+                }
+                let info = magnetite_data::entities::by_id(s.kind);
+                let (w, h) = info.map_or((0.6, 1.95), |k| (k.width, k.height));
+                if Aabb::of_entity(Vec3::new(s.x, s.y, s.z), w, h).intersects(area) {
+                    out.push(id);
                 }
             }
-        }
+        });
         out
     }
 

@@ -40,6 +40,16 @@ impl TilePos {
         Self::of_chunk(p) == self
     }
 
+    /// First and last chunk of the tile with its halo.
+    pub fn lease_corners(self) -> [ChunkPos; 2] {
+        let m = self.min();
+        let last = TILE_CHUNKS + HALO - 1;
+        [
+            ChunkPos::new(m.x - HALO, m.z - HALO),
+            ChunkPos::new(m.x + last, m.z + last),
+        ]
+    }
+
     /// True if the chunk is in the tile or its halo.
     pub fn lease_covers(self, p: ChunkPos) -> bool {
         let m = self.min();
@@ -67,6 +77,16 @@ impl TilePos {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn a_lease_lies_between_its_corners() {
+        for t in [TilePos { x: 0, z: 0 }, TilePos { x: -7, z: 3 }] {
+            let [first, last] = t.lease_corners();
+            assert_eq!(t.lease_chunks().next(), Some(first));
+            assert_eq!(t.lease_chunks().last(), Some(last));
+            assert!(!t.lease_covers(ChunkPos::new(last.x + 1, last.z)));
+        }
+    }
 
     proptest! {
         #[test]

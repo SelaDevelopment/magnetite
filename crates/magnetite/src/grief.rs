@@ -42,6 +42,13 @@ impl crate::blocks::ChunkAccess for NoChunks {
     ) -> Option<&mut magnetite_world::Chunk> {
         None
     }
+
+    fn each_in(
+        &self,
+        _area: crate::chunk_area::ChunkArea,
+        _visit: impl FnMut(&magnetite_world::Chunk),
+    ) {
+    }
 }
 
 // The drops of the block a dead enderman carried.

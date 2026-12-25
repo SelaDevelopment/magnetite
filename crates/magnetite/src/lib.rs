@@ -14,6 +14,7 @@ mod bottles;
 mod box_lids;
 mod camels;
 mod chat;
+mod chunk_area;
 mod class_archive;
 mod class_cache;
 mod cmd_host;

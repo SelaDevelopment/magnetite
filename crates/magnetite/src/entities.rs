@@ -1,3 +1,5 @@
+use crate::blocks::ChunkAccess;
+use crate::chunk_area::ChunkArea;
 use crate::game::{GameEntity, Shared};
 use crate::herds::may_carry;
 use crate::tick_detail::{Clock, Part};
@@ -7,7 +9,7 @@ use magnetite_entity::Gone;
 use magnetite_entity::push::{Touch, any_exempt};
 use magnetite_entity::{
     Aabb, BlockView, Body, Effect, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PubState,
-    Shooter, Sleeper, Store, Vec3, is_living_kind, mth, pickup_area, player_type, try_merge,
+    Shooter, Sleeper, Store, Vec3, is_living_kind, pickup_area, player_type, try_merge,
 };
 use magnetite_lattice::{TileLease, TilePos};
 use magnetite_protocol::Packet;
@@ -128,17 +130,7 @@ impl<'a, 'l> LeaseView<'a, 'l> {
     /// Ids listed in loaded lease chunks near an area.
     pub fn ids_near(&self, area: &Aabb, out: &mut Vec<i32>) {
         out.clear();
-        let x0 = mth::floor(area.min.x - 2.0) >> 4;
-        let x1 = mth::floor(area.max.x + 2.0) >> 4;
-        let z0 = mth::floor(area.min.z - 2.0) >> 4;
-        let z1 = mth::floor(area.max.z + 2.0) >> 4;
-        for cx in x0..=x1 {
-            for cz in z0..=z1 {
-                if let Ok(Some(c)) = self.lease.chunk(ChunkPos::new(cx, cz)) {
-                    out.extend_from_slice(&c.entities);
-                }
-            }
-        }
+        self.chunks_near(area, |c| out.extend_from_slice(&c.entities));
     }
 
     // Living players in every chunk of the lease.
@@ -291,15 +283,8 @@ impl<'a, 'l> LeaseView<'a, 'l> {
     }
 
     // Visits the chunks whose entities may reach into an area.
-    fn chunks_near(&self, area: &Aabb, mut visit: impl FnMut(&Chunk)) {
-        let cells = |lo: f64, hi: f64| mth::floor(lo - 2.0) >> 4..=mth::floor(hi + 2.0) >> 4;
-        for cx in cells(area.min.x, area.max.x) {
-            for cz in cells(area.min.z, area.max.z) {
-                if let Ok(Some(c)) = self.lease.chunk(ChunkPos::new(cx, cz)) {
-                    visit(c);
-                }
-            }
-        }
+    fn chunks_near(&self, area: &Aabb, visit: impl FnMut(&Chunk)) {
+        self.lease.each_in(ChunkArea::around(area), visit);
     }
 
     // True where a true or false environment attribute holds at a position.
