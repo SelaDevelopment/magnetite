@@ -19,6 +19,8 @@ const HEART: Pos = [0, 5, 0];
 struct Grove {
     l: TestLevel,
     creaking: Option<[f64; 3]>,
+    /// Type of the entity with the uuid of that creaking.
+    kind: &'static str,
     sounds: Vec<(String, [f64; 3], f32)>,
     trails: Vec<i32>,
     twitches: Vec<(i32, Option<i32>, bool)>,
@@ -125,7 +127,7 @@ impl Level for Grove {
                 .filter(|_| *uuid == UUID)
                 .map(|pos| TrackedEntity {
                     id: CREAKING,
-                    kind: "minecraft:creaking".into(),
+                    kind: self.kind.into(),
                     pos,
                     alive: true,
                     persistent: self.persistent,
@@ -187,6 +189,7 @@ fn grove() -> Grove {
     Grove {
         l,
         creaking: Some([10.5, 1.0, 0.5]),
+        kind: "minecraft:creaking",
         sounds: Vec::new(),
         trails: Vec::new(),
         twitches: Vec::new(),
@@ -314,6 +317,22 @@ fn a_heart_looks_at_its_creaking_every_so_often() {
     assert_eq!(mood(&g), Some("dormant"));
     assert_eq!(g.discarded, [CREAKING], "it crumbles when the day comes");
     assert!(!bound(&g));
+}
+
+#[test]
+fn a_heart_leaves_other_entities_alone() {
+    for known in [false, true] {
+        let mut g = grove();
+        g.kind = "minecraft:villager";
+        g.day = true;
+        if known {
+            keep(&mut g, HEART, CREAKING_ID, i64::from(CREAKING));
+        }
+        pass(&mut g, 60);
+        remove_protector(&mut g, HEART);
+        heart_exploded(&mut g, HEART, None);
+        assert!(g.discarded.is_empty() && g.twitches.is_empty());
+    }
 }
 
 #[test]

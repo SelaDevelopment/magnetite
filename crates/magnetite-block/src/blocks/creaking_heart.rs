@@ -162,10 +162,8 @@ pub fn set_creaking(level: &mut dyn Level, pos: Pos, uuid: Option<u128>) {
 fn protector(level: &dyn Level, pos: Pos) -> Option<TrackedEntity> {
     let uuid = creaking_uuid(level, pos)?;
     let id = kept(level, pos, CREAKING_ID) as i32;
-    if let Some(e) = (id > 0).then(|| level.tracked_entity(id, uuid)).flatten() {
-        return Some(e);
-    }
-    let found = level.find_uuids(&[uuid]).into_iter().next().flatten();
+    let known = (id > 0).then(|| level.tracked_entity(id, uuid)).flatten();
+    let found = known.or_else(|| level.find_uuids(&[uuid]).pop().flatten());
     found.filter(|e| e.kind == "minecraft:creaking")
 }
 

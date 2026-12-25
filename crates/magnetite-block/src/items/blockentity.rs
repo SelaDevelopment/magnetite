@@ -144,10 +144,10 @@ pub fn apply_item(be: &mut BlockEntity, stack: &ItemStack) {
     }
 }
 
-/// Merges saved data into a block entity.
+/// Merges saved data into a block entity without the fields only the server sets.
 pub fn apply_data(be: &mut BlockEntity, data: &Compound) {
     for (k, v) in data {
-        if !matches!(k.as_str(), "id" | "x" | "y" | "z") {
+        if !matches!(k.as_str(), "id" | "x" | "y" | "z") && !k.starts_with("mm_") {
             be.data.insert(k.clone(), v.clone());
         }
     }

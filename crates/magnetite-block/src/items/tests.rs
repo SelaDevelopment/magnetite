@@ -282,3 +282,29 @@ fn waxing_and_scraping_keep_the_block_entity() {
         assert_ne!(l.entities.get(&at), Some(&be));
     }
 }
+
+#[test]
+fn items_cannot_set_the_fields_only_the_server_sets() {
+    use super::blockentity::apply_entity_data;
+    use magnetite_nbt::{Compound, Tag};
+    for kind in ["minecraft:creaking_heart", "minecraft:chest"] {
+        let mut data = Compound::new();
+        data.insert("id".into(), kind.into());
+        data.insert("own".into(), Tag::Int(1));
+        for key in ["mm_creaking", "mm_due", "mm_made_up"] {
+            data.insert(key.into(), Tag::Int(7));
+        }
+        let mut parts = Compound::new();
+        parts.insert("minecraft:block_entity_data".into(), Tag::Compound(data));
+        let mut saved = Compound::new();
+        saved.insert("id".into(), "minecraft:creaking_heart".into());
+        saved.insert("components".into(), Tag::Compound(parts));
+        let item = magnetite_entity::item_from_nbt(&saved).unwrap();
+        let mut be = magnetite_world::BlockEntity::new(kind);
+        be.data.insert("mm_due".into(), Tag::Int(3));
+        apply_entity_data(&mut be, &item, true);
+        assert_eq!(be.data.get("mm_due"), Some(&Tag::Int(3)));
+        assert_eq!(be.data.get("own"), Some(&Tag::Int(1)));
+        assert_eq!(be.data.len(), 2, "{:?}", be.data);
+    }
+}
