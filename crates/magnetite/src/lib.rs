@@ -357,6 +357,8 @@ pub(crate) fn java_properties(config: &Config) -> Vec<(String, String)> {
             "magnetite.connection-throttle".into(),
             config.connections.throttle().to_string(),
         ),
+        // What is not written for players.
+        ("magnetite.not-saved".into(), config.saving.off().join(",")),
     ]
 }
 
@@ -468,6 +470,10 @@ pub(crate) const NET_THREAD: &str = "magnetite-net";
 /// Binds the listener and builds the game without starting the tick loop.
 pub(crate) fn prepare(config: Config) -> anyhow::Result<Prepared> {
     magnetite_entity::loot_refill::set_rules(config.loot.rules()?);
+    let off = config.saving.off();
+    if !off.is_empty() {
+        tracing::info!("Not saved for players: {}", off.join(", "));
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads((std::thread::available_parallelism().map_or(4, |n| n.get()) / 4).max(2))
         .thread_name(NET_THREAD)

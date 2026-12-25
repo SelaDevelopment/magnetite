@@ -120,6 +120,9 @@ impl GameHost {
                     None => {
                         let u = uuid.ok_or(-1)?;
                         crate::world_access::game(|g| {
+                            if !g.store.saving.stats {
+                                return;
+                            }
                             let mut s = crate::stats::load(&g.store.root, u);
                             s.set(kind, value, amount);
                             crate::stats::save_offline(&g.store.root, u, &s);

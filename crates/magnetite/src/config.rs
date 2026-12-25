@@ -95,6 +95,8 @@ pub struct Config {
     pub commands: CommandSettings,
     /// Refills of loot containers.
     pub loot: LootSettings,
+    /// What the server writes for each player.
+    pub saving: SavingSettings,
     /// Vanilla worlds that can stay away.
     pub worlds: WorldSettings,
     /// Packets per second before a player is kicked.
@@ -289,6 +291,42 @@ impl Default for WorldSettings {
             nether: true,
             end: true,
         }
+    }
+}
+
+/// The saving table of magnetite.toml.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(default)]
+pub struct SavingSettings {
+    /// Writes the inventory and the position and everything else in the player file.
+    pub player_data: bool,
+    /// Writes the advancement progress.
+    pub advancements: bool,
+    /// Writes the statistics.
+    pub stats: bool,
+}
+
+impl Default for SavingSettings {
+    fn default() -> Self {
+        Self {
+            player_data: true,
+            advancements: true,
+            stats: true,
+        }
+    }
+}
+
+impl SavingSettings {
+    /// Names what is not written.
+    pub fn off(&self) -> Vec<&'static str> {
+        [
+            (self.player_data, "player data"),
+            (self.advancements, "advancements"),
+            (self.stats, "stats"),
+        ]
+        .into_iter()
+        .filter_map(|(on, name)| (!on).then_some(name))
+        .collect()
     }
 }
 
@@ -539,6 +577,7 @@ impl Default for Config {
             connections: ConnectionSettings::default(),
             commands: CommandSettings::default(),
             loot: LootSettings::default(),
+            saving: SavingSettings::default(),
             worlds: WorldSettings::default(),
             rate_limit: 0,
             prevent_proxy_connections: false,
@@ -619,6 +658,13 @@ ping = true
 [worlds]
 nether = true
 end = true
+
+# Off keeps the server from writing these files of players.
+# Files that are already there are still read
+[saving]
+player_data = true
+advancements = true
+stats = true
 
 # Limits of connections whose player has not joined yet, 0 turns one off.
 # They never count for connections from a proxy set up below
@@ -1093,6 +1139,15 @@ ping = false
         std::fs::write(&args.config, "[connections]\nthrottle_ms = 100\n").unwrap();
         assert_eq!(throttle(), 100);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saving_table_turns_off_player_files() {
+        let off = |text: &str| toml::from_str::<Config>(text).unwrap().saving.off();
+        assert!(off("").is_empty() && off(TEMPLATE).is_empty());
+        assert_eq!(off("[saving]\nadvancements = false\n"), ["advancements"]);
+        let all = "[saving]\nplayer_data = false\nadvancements = false\nstats = false\n";
+        assert_eq!(off(all), ["player data", "advancements", "stats"]);
     }
 
     #[test]

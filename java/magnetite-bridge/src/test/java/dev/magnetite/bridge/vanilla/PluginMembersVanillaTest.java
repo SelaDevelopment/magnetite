@@ -314,9 +314,20 @@ class PluginMembersVanillaTest {
 
     @Test
     void playerFilesTellTheirFolder(@TempDir Path world) throws ReflectiveOperationException {
-        PlayerDataStorage files = LivePlayerList.files(world);
-        assertEquals(world.resolve("players/data").toFile(),
-                PlayerDataStorage.class.getMethod("getPlayerDir").invoke(files));
-        assertTrue(files.load(new NameAndId(UUID.randomUUID(), "nobody")).isEmpty());
+        for (boolean saved : new boolean[] {true, false}) {
+            PlayerDataStorage files = LivePlayerList.files(world, saved);
+            assertEquals(world.resolve("players/data").toFile(),
+                    PlayerDataStorage.class.getMethod("getPlayerDir").invoke(files));
+            assertTrue(files.load(new NameAndId(UUID.randomUUID(), "nobody")).isEmpty());
+        }
+    }
+
+    @Test
+    void playerFilesStayUnwrittenWhenTheyAreNotSaved(@TempDir Path world) throws ReflectiveOperationException {
+        Path folder = world.resolve("players/data");
+        assertTrue(folder.toFile().mkdirs());
+        ServerPlayer player = Players.allocate(ServerPlayer.class);
+        LivePlayerList.files(world, false).save(player);
+        assertEquals(0, folder.toFile().list().length);
     }
 }

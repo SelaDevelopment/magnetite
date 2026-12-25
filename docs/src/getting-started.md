@@ -145,6 +145,11 @@ reset_seed_on_fill = true
 restrict_player_reloot = true
 restrict_player_reloot_time = "disabled"
 
+[saving]
+player_data = true
+advancements = true
+stats = true
+
 [connections]
 max_waiting = 1024
 max_waiting_per_address = 32
@@ -181,6 +186,9 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | loot.reset_seed_on_fill | true | Every fill rolls new loot |
 | loot.restrict_player_reloot | true | A player loots a container only once |
 | loot.restrict_player_reloot_time | disabled | Wait until the same player may loot it again |
+| saving.player_data | true | Write the inventory, position, health and everything else in the player file, see [Saving players](#saving-players) |
+| saving.advancements | true | Write the advancement progress of players |
+| saving.stats | true | Write the statistics of players |
 | connections.max_waiting | 1024 | Most connections whose player has not joined yet, 0 for no limit |
 | connections.max_waiting_per_address | 32 | The same for one address, 0 for no limit |
 | connections.throttle_ms | not set | Milliseconds one address waits between two logins, 0 or less for no wait. When it is not set, `connection-throttle` of bukkit.yml counts, and 4000 without that file |
@@ -212,6 +220,15 @@ The first start with a new set of plugins is slower, because Magnetite prepares 
 - A class archive with the classes the server and its plugins loaded. A second JVM makes it with low priority about a minute after the start. It takes about 200 MB of disk and needs 1.5 GB of free memory while it is made. On machines with less than four processors it waits until nobody plays.
 
 A changed plugin, Java version or JVM option makes new files and deletes the old ones. The folder can be deleted at any time. class_archive = false turns the archive off. It is also off while jvm_args holds a Java agent or an archive of your own.
+
+### Saving players
+
+The `[saving]` settings match disable-saving of players, advancements and stats in spigot.yml. They suit lobbies and minigames, where players start fresh or a plugin keeps their data.
+
+- A player who joins again gets back the last file that was written. Delete the files in `players` of the world folder to start everyone fresh.
+- Without a player file, plugins see every join as the first one.
+- Without player data, a vehicle a player rides while leaving and ender pearls still in the air are lost.
+- Changes to magnetite.toml count after a restart. The console names what is not saved at every start.
 
 ### Connection limits
 

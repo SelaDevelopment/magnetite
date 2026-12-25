@@ -428,6 +428,8 @@ pub(crate) struct WorldStore {
     pub files: Arc<FileWriter>,
     /// Player files read ahead during login.
     pub prefetch: Prefetch,
+    /// What is written for each player.
+    pub saving: crate::config::SavingSettings,
     lock: Option<File>,
     /// True when level.dat was found at startup.
     pub existed: bool,
@@ -691,6 +693,7 @@ impl WorldStore {
         let known_generators = gen_settings.contains_key("dimensions") && !guessed;
         let files = Arc::new(FileWriter::new());
         Self {
+            saving: config.saving,
             game_rules: data("game_rules").unwrap_or_default(),
             weather: data("weather").unwrap_or_default(),
             clocks: data("world_clocks").unwrap_or_default(),
@@ -2426,7 +2429,10 @@ impl Game {
         let Some(e) = (unsafe { self.entities.get_shared(id) }) else {
             return;
         };
-        if let Some(mut tag) = player_to_nbt(e) {
+        let saving = self.store.saving;
+        if saving.player_data
+            && let Some(mut tag) = player_to_nbt(e)
+        {
             put_tags(&mut tag, self.world.cmd.tags_of(&e.uuid));
             put_icon(&mut tag, self.world.cmd.waypoint_icons.get(&e.uuid));
             self.host.put_pdc(&e.uuid, &mut tag);
@@ -2434,8 +2440,12 @@ impl Game {
             self.put_pearls(id, &mut tag);
             self.store.write_player(e.uuid, tag);
         }
-        crate::stats::save(&self.store.root, e);
-        crate::advancements::save(&self.store.root, e);
+        if saving.stats {
+            crate::stats::save(&self.store.root, e);
+        }
+        if saving.advancements {
+            crate::advancements::save(&self.store.root, e);
+        }
     }
 
     /// Queues everything that is not saved yet for a full save.

@@ -43,6 +43,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
+import org.spigotmc.SpigotConfig;
 
 /** The players that are online now. */
 public final class LivePlayerList extends DedicatedPlayerList {
@@ -64,7 +65,8 @@ public final class LivePlayerList extends DedicatedPlayerList {
         made.owner = (DedicatedServer) server;
         try {
             set(PlayerList.class, "server", made, server);
-            set(PlayerList.class, "playerIo", made, files(server.server.getLevelDirectory()));
+            set(PlayerList.class, "playerIo", made, files(server.server.getLevelDirectory(),
+                    !SpigotConfig.disablePlayerDataSaving));
             set(PlayerList.class, "ops", made, AccountLists.operators(server.operatorUserPermissions()));
             set(PlayerList.class, "whitelist", made, AccountLists.allowed());
             set(PlayerList.class, "bans", made, AccountLists.bans());
@@ -76,8 +78,10 @@ public final class LivePlayerList extends DedicatedPlayerList {
     }
 
     /** Returns what reads the player files of a world folder. */
-    static PlayerDataStorage files(Path world) throws ReflectiveOperationException {
-        PlayerDataStorage out = Players.allocate(PlayerDataStorage.class);
+    static PlayerDataStorage files(Path world, boolean saved) throws ReflectiveOperationException {
+        PlayerDataStorage out = saved
+                ? Players.allocate(PlayerDataStorage.class)
+                : Players.allocate(ReadOnlyPlayerFiles.class);
         set(PlayerDataStorage.class, "playerDir", out, world.resolve("players").resolve("data").toFile());
         set(PlayerDataStorage.class, "fixerUpper", out, DataFixers.getDataFixer());
         return out;

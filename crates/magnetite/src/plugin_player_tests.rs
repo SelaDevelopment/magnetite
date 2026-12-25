@@ -270,6 +270,96 @@ fn statistics_change_online_and_in_the_stats_file() {
     );
 }
 
+// The bytes of the player file and the advancements and the statistics of the first player.
+fn player_files(s: &TestServer) -> [Option<Vec<u8>>; 3] {
+    let uuid = magnetite_net::offline_uuid("p0");
+    [
+        format!("data/{uuid}.dat"),
+        format!("advancements/{uuid}.json"),
+        format!("stats/{uuid}.json"),
+    ]
+    .map(|name| std::fs::read(s.game.store.root.join("players").join(name)).ok())
+}
+
+// Joins and changes everything about the first player and leaves.
+fn visit(s: &mut TestServer, level: i32, advancement: &str) {
+    s.join(0, 1, false);
+    s.tick();
+    let id = *s.game.views.keys().next().expect("player");
+    s.tick();
+    s.game
+        .run_command(None, &format!("experience set p0 {level} levels"));
+    s.game
+        .run_command(None, &format!("advancement grant p0 only {advancement}"));
+    s.tick();
+    let e = s.game.entities.get_mut(id).expect("player");
+    crate::stats::custom(e, "minecraft:jump", level);
+    s.game.save_player(id);
+    s.game.quit(id);
+    s.game.store.flush();
+}
+
+#[test]
+fn each_kind_of_player_file_can_stay_unwritten() {
+    use crate::config::SavingSettings;
+    let mut s = TestServer::with_config("pp-unsaved", |c| {
+        c.saving = SavingSettings {
+            player_data: false,
+            advancements: false,
+            stats: false,
+        };
+    });
+    visit(&mut s, 1, "minecraft:story/root");
+    assert_eq!(player_files(&s), [None, None, None], "nothing is written");
+    s.game.store.saving = SavingSettings::default();
+    visit(&mut s, 2, "minecraft:story/root");
+    let mut before = player_files(&s);
+    assert!(before.iter().all(Option::is_some), "everything is written");
+    for (off, advancement) in ["nether/root", "end/root", "adventure/root"]
+        .into_iter()
+        .enumerate()
+    {
+        s.game.store.saving = SavingSettings {
+            player_data: off != 0,
+            advancements: off != 1,
+            stats: off != 2,
+        };
+        visit(&mut s, 3 + off as i32, &format!("minecraft:{advancement}"));
+        let after = player_files(&s);
+        for kind in 0..3 {
+            let same = before[kind] == after[kind];
+            assert_eq!(same, kind == off, "file {kind} with {off} turned off");
+        }
+        before = after;
+    }
+}
+
+#[test]
+fn plugins_leave_unsaved_statistics_alone() {
+    let (mut s, _) = joined("pp-unsaved-stats");
+    s.game.store.saving.stats = false;
+    let far = uuid::Uuid::from_u128(0x1234_5679);
+    let mut w = WireWriter::new();
+    w.int(crate::plugin_stats::sub::SET)
+        .int(1)
+        .long((far.as_u128() >> 64) as i64)
+        .long(far.as_u128() as i64)
+        .str("minecraft:custom")
+        .str("minecraft:jump")
+        .int(11);
+    let bytes = w.finish();
+    main_window(&s, || {
+        let mut out = WireWriter::new();
+        s.game
+            .host
+            .plugin_stat(&mut WireReader::new(&bytes), &mut out)
+    })
+    .expect("stat call");
+    crate::textsave::flush();
+    let file = s.game.store.root.join(format!("players/stats/{far}.json"));
+    assert!(!file.exists());
+}
+
 #[test]
 fn client_packets_go_out_at_once() {
     let (mut s, id) = joined("pp-client");
