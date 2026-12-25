@@ -15,6 +15,7 @@ use magnetite_protocol::packets::play::Inbound;
 use magnetite_protocol::types::{GameProfile, Property};
 use magnetite_world::ChunkPos;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// A fresh RSA public key in DER form.
@@ -82,8 +83,11 @@ impl TestServer {
 
     /// A fresh flat world in a temp folder.
     pub fn with_config(name: &str, edit: impl FnOnce(&mut Config)) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("magnetite-test-{name}-{}", std::process::id()));
+        // Tests with the same name run side by side.
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("magnetite-test-{name}-{pid}-{n}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp folder");
         let mut config = Config {
@@ -254,6 +258,8 @@ pub(crate) fn on_tile(
 
 impl Drop for TestServer {
     fn drop(&mut self) {
+        // A late save would bring the folder back.
+        self.game.store.flush();
         self.game.store.chunks.close();
     }
 }
