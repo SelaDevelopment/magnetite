@@ -1,5 +1,6 @@
 // Slot sources, slot collections and item providers.
 
+use crate::reading::Reading;
 use magnetite_nbt::{Compound, Tag};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -317,7 +318,9 @@ impl SlotSource {
             }
             SlotSource::Empty => {}
             SlotSource::Named(id) => {
-                if let Some(s) = named(id).and_then(|v| SlotSource::parse(&v).ok()) {
+                if let Some(_open) = Reading::of("slot_source", id)
+                    && let Some(s) = named(id).and_then(|v| SlotSource::parse(&v).ok())
+                {
                     s.params_at(named, out, depth + 1);
                 }
             }
@@ -355,10 +358,15 @@ impl SlotSource {
                 Coll::FlatMapped(Box::new(s.provide_at(store, depth + 1)), *k)
             }
             SlotSource::Empty => Coll::Empty,
-            SlotSource::Named(id) => store
-                .named(id)
-                .and_then(|v| SlotSource::parse(&v).ok())
-                .map_or(Coll::Empty, |s| s.provide_at(store, depth + 1)),
+            SlotSource::Named(id) => {
+                let Some(_open) = Reading::of("slot_source", id) else {
+                    return Coll::Empty;
+                };
+                store
+                    .named(id)
+                    .and_then(|v| SlotSource::parse(&v).ok())
+                    .map_or(Coll::Empty, |s| s.provide_at(store, depth + 1))
+            }
         }
     }
 }

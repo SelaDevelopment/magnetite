@@ -9,13 +9,11 @@ use crate::game::{Game, GameEntity};
 use magnetite_command::cond::predicate;
 use magnetite_command::server::Scene;
 use magnetite_entity::item_sub;
+use magnetite_entity::reading::Reading;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::Chunk;
 use serde_json::Value;
 use std::cell::{Cell, OnceCell, RefCell};
-
-// Predicate files inside each other that are still followed.
-const MAX_DEPTH: u32 = 32;
 
 /// What conditions can look at.
 pub(crate) struct Cx<'a> {
@@ -30,8 +28,6 @@ pub(crate) struct Cx<'a> {
     biome: RefCell<Option<([i32; 3], Option<String>)>>,
     // Structure starts of the last chunk a structure check looked at.
     starts: RefCell<Option<([i32; 2], Starts)>>,
-    // Predicate files being read.
-    depth: Cell<u32>,
     // A block as it was when the event happened.
     past: Cell<Option<([i32; 3], u32)>>,
 }
@@ -48,7 +44,6 @@ impl<'a> Cx<'a> {
             player: OnceCell::new(),
             biome: RefCell::new(None),
             starts: RefCell::new(None),
-            depth: Cell::new(0),
             past: Cell::new(None),
         }
     }
@@ -63,7 +58,6 @@ impl<'a> Cx<'a> {
             player: OnceCell::new(),
             biome: RefCell::new(None),
             starts: RefCell::new(None),
-            depth: Cell::new(0),
             past: Cell::new(None),
         }
     }
@@ -278,17 +272,14 @@ impl Cond {
             }
             Cond::Attribute(check) => cx.game.attribute_check(cx.world, check, s.origin),
             Cond::Reference(id) => {
-                if cx.depth.get() >= MAX_DEPTH {
+                let Some(_open) = Reading::of("predicate", id) else {
                     return false;
-                }
+                };
                 // Predicate files can change with data packs.
                 let Some(p) = predicate(&cx.game.world.cmd, id) else {
                     return false;
                 };
-                cx.depth.set(cx.depth.get() + 1);
-                let holds = Cond::of(&p).test(cx, s);
-                cx.depth.set(cx.depth.get() - 1);
-                holds
+                Cond::of(&p).test(cx, s)
             }
             Cond::Other(v) => {
                 let scene = Scene {

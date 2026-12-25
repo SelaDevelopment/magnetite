@@ -2,6 +2,7 @@
 
 use crate::item_info::max_stack;
 use crate::math::Rng;
+use crate::reading::Reading;
 use magnetite_data::files;
 use magnetite_data::registries::ITEM;
 use magnetite_protocol::types::ItemStack;
@@ -321,6 +322,7 @@ fn int_of(env: &mut dyn LootEnv, v: &Value, depth: u32) -> Option<i32> {
             );
         }
         Value::String(id) => {
+            let _open = Reading::of("context_int_provider", id)?;
             let named = cached_file(&format!("context_int_provider/{}.json", short(id)))?;
             return int_of(env, &named, depth + 1);
         }
@@ -436,6 +438,7 @@ fn float_of(env: &mut dyn LootEnv, v: &Value, depth: u32) -> Option<f32> {
     let o = match v {
         Value::Number(n) => return Some(n.as_f64().unwrap_or(0.0) as f32),
         Value::String(id) => {
+            let _open = Reading::of("context_float_provider", id)?;
             let named = cached_file(&format!("context_float_provider/{}.json", short(id)))?;
             return float_of(env, &named, depth + 1);
         }
@@ -575,15 +578,21 @@ pub fn level_value(v: &Value, level: i32) -> f32 {
     }
 }
 
+// Tests a condition by its id.
+fn test_named(env: &mut dyn LootEnv, id: &str, depth: u32) -> bool {
+    let Some(_open) = Reading::of("predicate", id) else {
+        return false;
+    };
+    predicate(id).is_some_and(|p| test(env, &p, depth))
+}
+
 /// Tests a loot condition.
 pub fn test(env: &mut dyn LootEnv, c: &Value, depth: u32) -> bool {
     if depth > MAX_DEPTH {
         return false;
     }
     let o = match c {
-        Value::String(id) => {
-            return predicate(id).is_some_and(|p| test(env, &p, depth + 1));
-        }
+        Value::String(id) => return test_named(env, id, depth + 1),
         Value::Array(list) => return list.iter().all(|x| test(env, x, depth + 1)),
         Value::Object(o) => o,
         _ => return false,
@@ -607,8 +616,7 @@ pub fn test(env: &mut dyn LootEnv, c: &Value, depth: u32) -> bool {
         "reference" => o
             .get("name")
             .and_then(Value::as_str)
-            .and_then(predicate)
-            .is_some_and(|p| test(env, &p, d)),
+            .is_some_and(|id| test_named(env, id, d)),
         "random_chance" => {
             let chance = float_value(env, arg(o, "chance"));
             env.next_float() < chance
@@ -825,7 +833,7 @@ fn create(
     choice: &Choice<'_>,
     chain: &[&Value],
     out: &mut Vec<ItemStack>,
-    depth: u32,
+    open: &Open<'_>,
 ) {
     let mut mods: Vec<&Value> = choice.mods.clone();
     mods.extend_from_slice(chain);
@@ -833,7 +841,7 @@ fn create(
     let mut made = Vec::new();
     match &choice.leaf {
         Leaf::Item(name) => made.push(stack_of(name)),
-        Leaf::Table(t) => return nested(env, t, &mods, out, depth),
+        Leaf::Table(t) => return nested(env, t, &mods, out, open),
         Leaf::Entry => match e.get("type").and_then(Value::as_str).map_or("", short) {
             "item" => made.push(stack_of(
                 e.get("name").and_then(Value::as_str).unwrap_or(""),
@@ -845,7 +853,7 @@ fn create(
                         .or_else(|| e.get("name"))
                         .unwrap_or(&Value::Null),
                 ) {
-                    nested(env, &t, &mods, out, depth);
+                    nested(env, &t, &mods, out, open);
                 }
                 return;
             }
@@ -862,20 +870,52 @@ fn create(
     }
 }
 
+// A table that is being rolled and the ones around it.
+struct Open<'a> {
+    id: Option<&'a str>,
+    table: &'a Value,
+    around: Option<&'a Open<'a>>,
+    depth: u32,
+}
+
+impl Open<'_> {
+    // True when a named table is already being rolled.
+    fn holds(&self, id: &str, table: &Value) -> bool {
+        let same = match self.id {
+            Some(own) => short(own) == short(id),
+            None => self.table == table,
+        };
+        same || self.around.is_some_and(|o| o.holds(id, table))
+    }
+}
+
 fn nested(
     env: &mut dyn LootEnv,
     t: &TableRef<'_>,
     chain: &[&Value],
     out: &mut Vec<ItemStack>,
-    depth: u32,
+    open: &Open<'_>,
 ) {
+    let mut roll = |id, table| {
+        let depth = open.depth + 1;
+        let around = Some(open);
+        let next = Open {
+            id,
+            table,
+            around,
+            depth,
+        };
+        table_into(env, chain, out, &next);
+    };
     match t {
         TableRef::Id(id) => {
-            if let Some(table) = loot_table(id) {
-                table_into(env, &table, chain, out, depth + 1);
+            if let Some(table) = loot_table(id)
+                && !open.holds(id, &table)
+            {
+                roll(Some(id), &table);
             }
         }
-        TableRef::Inline(v) => table_into(env, v, chain, out, depth + 1),
+        TableRef::Inline(v) => roll(None, v),
     }
 }
 
@@ -892,7 +932,7 @@ fn roll_once(
     pool: &Value,
     chain: &[&Value],
     out: &mut Vec<ItemStack>,
-    depth: u32,
+    open: &Open<'_>,
 ) {
     let mut choices = Vec::new();
     for e in pool
@@ -908,27 +948,22 @@ fn roll_once(
         return;
     }
     if choices.len() == 1 {
-        return create(env, &choices[0], chain, out, depth);
+        return create(env, &choices[0], chain, out, open);
     }
     let mut index = env.next_int(total);
     for c in &choices {
         index -= c.weight;
         if index < 0 {
-            return create(env, c, chain, out, depth);
+            return create(env, c, chain, out, open);
         }
     }
 }
 
-fn table_into(
-    env: &mut dyn LootEnv,
-    table: &Value,
-    chain: &[&Value],
-    out: &mut Vec<ItemStack>,
-    depth: u32,
-) {
-    if depth > MAX_DEPTH {
+fn table_into(env: &mut dyn LootEnv, chain: &[&Value], out: &mut Vec<ItemStack>, open: &Open<'_>) {
+    if open.depth > MAX_DEPTH {
         return;
     }
+    let table = open.table;
     let mut mods: Vec<&Value> = Vec::with_capacity(chain.len() + 1);
     mods.extend(modifier(table));
     mods.extend_from_slice(chain);
@@ -948,14 +983,20 @@ fn table_into(
         let bonus = float_value(env, pool.get("bonus_rolls").unwrap_or(&Value::from(0.0)));
         let count = rolls.wrapping_add((bonus * env.luck()).floor() as i32);
         for _ in 0..count {
-            roll_once(env, pool, &pool_mods, out, depth);
+            roll_once(env, pool, &pool_mods, out, open);
         }
     }
 }
 
 /// Rolls a table into raw stacks.
 pub fn roll_table_raw(env: &mut dyn LootEnv, table: &Value, out: &mut Vec<ItemStack>) {
-    table_into(env, table, &[], out, 0);
+    let open = Open {
+        id: None,
+        table,
+        around: None,
+        depth: 0,
+    };
+    table_into(env, &[], out, &open);
 }
 
 /// Splits stacks above their stack limit.
@@ -1004,7 +1045,9 @@ fn apply(env: &mut dyn LootEnv, f: &Value, s: &mut ItemStack, depth: u32) {
             return;
         }
         Value::String(id) => {
-            if let Some(m) = item_modifier(id) {
+            if let Some(_open) = Reading::of("item_modifier", id)
+                && let Some(m) = item_modifier(id)
+            {
                 apply(env, &m, s, depth + 1);
             }
             return;
@@ -2341,6 +2384,70 @@ mod tests {
             living: true,
             ..Default::default()
         }
+    }
+
+    fn data_file(path: &str, json: serde_json::Value) {
+        files::set_entry(path, json.to_string().into_bytes());
+    }
+
+    #[test]
+    fn a_table_skips_the_tables_that_are_already_open() {
+        use serde_json::json;
+        let table = |inner: &[&str]| {
+            let entry = |t: &&str| json!({"type": "loot_table", "value": t});
+            let stick = json!({"type": "item", "name": "stick"});
+            let entries = std::iter::once(stick).chain(inner.iter().map(entry));
+            let pools: Vec<_> = entries
+                .map(|e| json!({"rolls": 1, "entries": [e]}))
+                .collect();
+            json!({ "pools": pools })
+        };
+        data_file(
+            "loot_table/test/a.json",
+            table(&["test/b", "test/b", "test/a"]),
+        );
+        data_file(
+            "loot_table/test/b.json",
+            table(&["test/a", "minecraft:test/b"]),
+        );
+        let count = |id: &str| {
+            let ctx = LootContext::default();
+            let all = roll_loot_seeded(id, &ctx, &mut Rng::new(1));
+            all.iter().map(|s| s.count).sum::<i32>()
+        };
+        assert_eq!(count("test/a"), 3);
+        assert_eq!(count("test/b"), 2);
+    }
+
+    #[test]
+    fn data_files_that_read_themselves_end() {
+        use serde_json::json;
+        let own = json!({"condition": "reference", "name": "test/own"});
+        data_file(
+            "predicate/test/own.json",
+            json!({"condition": "all_of", "terms": [
+                {"condition": "inverted", "term": own},
+                {"condition": "inverted", "term": own},
+                {"condition": "random_chance", "chance": {"type": "conditional",
+                    "condition": own, "on_true": 0.0, "on_false": 1.0}},
+            ]}),
+        );
+        data_file(
+            "item_modifier/test/own.json",
+            json!([{"function": "set_count", "count": 1, "add": true}, "test/own", "test/own"]),
+        );
+        data_file(
+            "context_int_provider/test/own.json",
+            json!({"type": "add", "inputs": [2, "test/own", "test/own"]}),
+        );
+        let (ctx, extra) = Default::default();
+        let mut rng = Rng::new(1);
+        let env = &mut mob_env(&ctx, &extra, None, &mut rng);
+        assert!(test(env, &own, 0));
+        let mut stack = stack_of("stick");
+        apply_function(env, &json!("test/own"), &mut stack);
+        assert_eq!(stack.count, 2);
+        int_value(env, &json!("test/own"));
     }
 
     #[test]

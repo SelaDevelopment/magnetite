@@ -1,5 +1,6 @@
 #![doc = "Loot functions on items in the saved format, shared by item modifiers and loot tables."]
 
+use crate::reading::Reading;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_text::Component;
 use serde_json::Value;
@@ -1159,7 +1160,9 @@ fn run(env: &mut dyn FnEnv, f: &Value, item: &mut Compound, depth: u32) {
             }
         }
         Value::String(name) => {
-            if let Some(found) = env.named(&full(name)) {
+            if let Some(_open) = Reading::of("item_modifier", name)
+                && let Some(found) = env.named(&full(name))
+            {
                 run(env, &found, item, depth + 1);
             }
         }

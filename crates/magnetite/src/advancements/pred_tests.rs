@@ -383,3 +383,17 @@ fn used_blocks_are_seen_with_the_tool() {
         json!({"type": "minecraft:match_block", "blocks": ground})
     ));
 }
+
+#[test]
+fn a_predicate_is_not_read_inside_itself() {
+    let mut s = TestServer::new("predicate-loops");
+    let own = json!({"type": "minecraft:reference", "name": "test:own"});
+    let not_own = json!({"type": "minecraft:inverted", "term": own});
+    let library = &mut s.game.world.cmd.library;
+    library.json.entry("predicate".into()).or_default().insert(
+        "test:own".into(),
+        json!({"type": "minecraft:all_of", "terms": [not_own, not_own]}),
+    );
+    let cx = Cx::of_roll(&s.game, 0);
+    assert!(Cond::of(&own).test(&cx, &Subject::default()));
+}

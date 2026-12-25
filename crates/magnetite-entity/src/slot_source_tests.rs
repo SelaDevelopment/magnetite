@@ -287,3 +287,17 @@ fn owners_open_only_when_an_item_is_read() {
     plain().modify(&mut store, &mut Sel::default(), &mut |_| {});
     assert_eq!(store.opened, [ME, BOX]);
 }
+
+#[test]
+fn a_source_skips_the_sources_that_are_already_open() {
+    let mut store = Store::new();
+    let own = json!([range("container.0"), "test:own", "test:other", "test:other"]);
+    store.named.insert("test:own".into(), own);
+    let other = json!([range("container.1"), "test:own", "test:other"]);
+    store.named.insert("test:other".into(), other);
+    let all = SlotSource::Named("test:own".into());
+    assert_eq!(all.provide(&store).size(&store), 3);
+    let mut params = Vec::new();
+    all.params(&|id| store.named.get(id).cloned(), &mut params);
+    assert_eq!(params, vec!["container".to_owned()]);
+}

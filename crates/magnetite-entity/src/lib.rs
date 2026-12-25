@@ -67,6 +67,7 @@ pub mod pre_spawn;
 pub mod projectile_hooks;
 pub mod push;
 mod ray;
+pub mod reading;
 mod ride;
 mod seqlock;
 pub mod shift;
