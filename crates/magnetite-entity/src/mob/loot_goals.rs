@@ -319,7 +319,7 @@ fn take_banner<P>(e: &mut Entity<P>, level: &impl Level, id: i32, fx: &mut Vec<E
     let Some(plan) = e.plan_banner(&i.stack) else {
         return;
     };
-    if e.pickup_cancelled_of((id, i.pos), &i.stack, plan.left) {
+    if e.pickup_cancelled_of((id, i.pos), &i.stack, plan.left) || !level.claim_item(id) {
         return;
     }
     e.take_pickup(&plan, &i.stack, level, fx);

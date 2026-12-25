@@ -721,6 +721,23 @@ impl Level for LeaseView<'_, '_> {
         })
     }
 
+    fn claim_item(&self, id: i32) -> bool {
+        let near = |s: &PubState| self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z));
+        if !self.state(id).is_some_and(|s| near(&s)) {
+            return false;
+        }
+        // Safe because the item is in this lease and is not the mob being ticked.
+        let item = unsafe { self.entities.get_unchecked(id) };
+        let Some(e) = item.filter(|e| !e.removed && e.item().is_some()) else {
+            return false;
+        };
+        e.removed = true;
+        if let Some(p) = self.entities.published(id) {
+            p.publish(&e.pub_state());
+        }
+        true
+    }
+
     fn wears_gold(&self, id: i32) -> bool {
         // Safe because players in covered chunks are not changed during the entity stage.
         unsafe { self.entities.get_shared(id) }

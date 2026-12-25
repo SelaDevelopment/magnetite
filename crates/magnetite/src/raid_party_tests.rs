@@ -118,3 +118,47 @@ fn later_waves_carry_better_weapons() {
     assert_eq!((enchant_odds(1), enchant_odds(5)), (0.0, 0.75));
     assert_eq!(MAINHAND, 0);
 }
+
+#[test]
+fn one_raider_takes_a_banner_that_many_want() {
+    let (mut s, id, _) = world("raid-banner");
+    let at = place(&mut s, id);
+    let spot = [
+        f64::from(at[0]) + 8.5,
+        f64::from(at[1]),
+        f64::from(at[2]) + 0.5,
+    ];
+    let raiders: Vec<i32> = (0..8)
+        .map(|n| {
+            // All of them reach the banner once it can be picked up.
+            let far = if n & 1 == 0 { 1.2 } else { -1.2 };
+            let [dx, dz] = if n & 2 == 0 { [far, 0.0] } else { [0.0, far] };
+            let from = [spot[0] + dx, spot[1], spot[2] + dz];
+            let why = SpawnReason::Natural;
+            let r = s.game.spawn_kind("minecraft:vindicator", from, why);
+            let r = r.expect("spawned");
+            let e = s.game.entities.get_mut(r).expect("a raider");
+            e.mob_mut().expect("a mob").x.leaderless = true;
+            // Some come with a banner of their own.
+            e.set_equipment(HEAD, magnetite_protocol::types::ItemStack::empty());
+            r
+        })
+        .collect();
+    let banner = magnetite_entity::mob::equip::ominous_banner();
+    let rng = magnetite_entity::Rng::new(1);
+    let pos = magnetite_entity::Vec3::new(spot[0], spot[1], spot[2]);
+    let item = magnetite_entity::new_item(0, pos, banner, None, 20, rng);
+    s.game.add_entity(magnetite_entity::spawned(item));
+    let wearers = |s: &mut crate::game::test_server::TestServer| {
+        let wears = |r: &&i32| {
+            let e = s.game.entities.get(**r).expect("a raider");
+            is_ominous_banner(&e.equipment(HEAD))
+        };
+        raiders.iter().filter(wears).count()
+    };
+    for _ in 0..100 {
+        s.tick();
+        assert!(wearers(&mut s) <= 1, "one banner for one head");
+    }
+    assert_eq!(wearers(&mut s), 1);
+}

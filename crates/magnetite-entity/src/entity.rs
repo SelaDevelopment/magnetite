@@ -150,6 +150,10 @@ pub trait Level: BlockView {
     fn seen_item(&self, _id: i32) -> Option<SeenItem> {
         None
     }
+    /// Takes a dropped item out of the reach of others. False when somebody else has it.
+    fn claim_item(&self, _id: i32) -> bool {
+        true
+    }
     /// True if a player wears any golden armor.
     fn wears_gold(&self, _id: i32) -> bool {
         false

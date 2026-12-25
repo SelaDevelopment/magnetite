@@ -89,6 +89,12 @@ impl Level for Floor {
         let items = self.items.borrow();
         items.iter().find(|(i, _)| *i == id).map(|(_, i)| i.clone())
     }
+    fn claim_item(&self, id: i32) -> bool {
+        let mut items = self.items.borrow_mut();
+        let before = items.len();
+        items.retain(|(i, _)| *i != id);
+        items.len() < before
+    }
 }
 
 pub(in crate::mob) fn mob(name: &str) -> Entity<Infallible> {
