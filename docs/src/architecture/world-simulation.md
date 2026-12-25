@@ -105,7 +105,7 @@ In a flat world of bare layers, without structures or features, a fresh chunk is
 - An angry bee chases its target and stings once, which leaves a stinger and poison by difficulty. A bee without its sting stays out of the hive and dies some time later.
 - Skeletons and their kinds shoot with the enchantments of their bow and the arrows in their other hand. Strays, bogged and parched tip their arrows, and wither skeletons set them on fire.
 - The box and eye height of every entity follow its age, size, pose and scale attribute, and hits, seats, sight and pathfinding use that size.
-- A container that still holds a loot table fills once, unless loot.auto_replenish is on in magnetite.toml. It fills when a player opens it, when a hopper, dropper, dispenser or comparator reaches it, when a command or plugin reads its slots, or when it breaks. Chest minecarts and chest boats do the same.
+- A container that still holds a loot table fills once. It fills when a player opens it, when a hopper, dropper, dispenser or comparator reaches it, when a command or plugin reads its slots, or when it breaks. Chest minecarts and chest boats do the same.
 
 ## Parity
 

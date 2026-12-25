@@ -1,7 +1,6 @@
 package dev.magnetite.bridge.tile;
 
 import dev.magnetite.bridge.nbt.Nbt;
-import dev.magnetite.bridge.server.LootRules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -10,12 +9,12 @@ import java.util.UUID;
 import org.bukkit.loot.LootTable;
 import org.jspecify.annotations.Nullable;
 
-/** The Lootable methods and the refill record Paper keeps next to a loot table. */
+/** The Lootable methods and the record Paper keeps next to a loot table. */
 final class LootCode implements TileCode {
 
     private static final String TABLE = "LootTable";
     private static final String SEED = "LootTableSeed";
-    private static final String REFILL = "Paper.LootableData";
+    private static final String RECORD = "Paper.LootableData";
     private static final String LAST_FILL = "lastFill";
     private static final String NEXT_REFILL = "nextRefill";
     private static final String LOOTED = "lootedPlayers";
@@ -40,7 +39,7 @@ final class LootCode implements TileCode {
                 return null;
             }
             case "isRefillEnabled" -> {
-                return LootRules.current().refill();
+                return false;
             }
             case "hasBeenFilled" -> {
                 return time(t, LAST_FILL) != -1;
@@ -61,7 +60,7 @@ final class LootCode implements TileCode {
                 return next != -1 && next > time(t, LAST_FILL);
             }
             case "canPlayerLoot" -> {
-                return LootRules.current().allows(lastLooted(t, (UUID) a[0]));
+                return lastLooted(t, (UUID) a[0]) == null;
             }
             case "hasPlayerLooted" -> {
                 return lastLooted(t, (UUID) a[0]) != null;
@@ -84,21 +83,21 @@ final class LootCode implements TileCode {
     }
 
     private static long time(TileAccess t, String key) {
-        return t.peek(REFILL).get(key) instanceof Number n ? n.longValue() : -1;
+        return t.peek(RECORD).get(key) instanceof Number n ? n.longValue() : -1;
     }
 
     private static void set(TileAccess t, String key, @Nullable Object value) {
-        Map<String, Object> refill = t.child(REFILL);
+        Map<String, Object> record = t.child(RECORD);
         if (value == null) {
-            refill.remove(key);
+            record.remove(key);
         } else {
-            refill.put(key, value);
+            record.put(key, value);
         }
-        t.put(REFILL, refill.isEmpty() ? null : refill);
+        t.put(RECORD, record.isEmpty() ? null : record);
     }
 
     private static @Nullable Long lastLooted(TileAccess t, @Nullable UUID player) {
-        if (player != null && t.peek(REFILL).get(LOOTED) instanceof List<?> l) {
+        if (player != null && t.peek(RECORD).get(LOOTED) instanceof List<?> l) {
             for (Object o : l) {
                 if (o instanceof Map<?, ?> entry && player.equals(TileAccess.uuid(entry.get(PLAYER)))) {
                     return entry.get(TIME) instanceof Number n ? n.longValue() : 0L;
@@ -115,7 +114,7 @@ final class LootCode implements TileCode {
             return before;
         }
         List<Object> entries = new ArrayList<>();
-        if (t.peek(REFILL).get(LOOTED) instanceof List<?> l) {
+        if (t.peek(RECORD).get(LOOTED) instanceof List<?> l) {
             entries.addAll(l);
         }
         if (now) {

@@ -48,7 +48,6 @@ pub mod life_events;
 pub mod loot;
 mod loot_entity;
 pub mod loot_fill;
-pub mod loot_refill;
 mod math;
 mod meta;
 mod missile;

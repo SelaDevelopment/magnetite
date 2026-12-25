@@ -16,7 +16,6 @@ import com.destroystokyo.paper.event.profile.PreLookupProfileEvent;
 import com.destroystokyo.paper.event.server.GS4QueryEvent;
 import com.destroystokyo.paper.event.server.ServerExceptionEvent;
 import com.destroystokyo.paper.event.server.WhitelistToggleEvent;
-import com.destroystokyo.paper.loottable.LootableInventoryReplenishEvent;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.StringRange;
@@ -59,7 +58,6 @@ import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.EntityType;
-import org.bukkit.entity.minecart.StorageMinecart;
 import org.bukkit.event.command.UnknownCommandEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.server.PluginEnableEvent;
@@ -90,7 +88,6 @@ final class ServerEventHarness extends BodyEventHarness {
             h.borders();
             h.structures();
             h.lostBlockEntities();
-            h.lootRefills();
             h.removedEntities();
             h.transformers();
             h.profiles();
@@ -323,29 +320,13 @@ final class ServerEventHarness extends BodyEventHarness {
         expect("minecraft:overworld minecraft:bed -60 true Steve");
     }
 
-    private void lootRefills() throws Exception {
-        on(LootableInventoryReplenishEvent.class, e -> {
-            seen.add(e.getPlayer().getName() + " " + e.isCancelled() + " "
-                    + (e.getInventory() instanceof StorageMinecart) + " " + e.getInventory().isRefillEnabled());
-            e.setCancelled(!e.isCancelled());
-        });
-        assertEquals(0, fire(344, cart(1))[0], "a plugin lets a player loot again");
-        assertEquals(1, fire(344, cart(0))[0]);
-        expect("Steve true true false", "Steve false true false");
-    }
-
     private void removedEntities() throws Exception {
         on(EntityRemoveEvent.class, e -> seen.add(e.getEntity().getType() + " " + e.getCause()));
         for (EntityRemoveEvent.Cause cause : EntityRemoveEvent.Cause.values()) {
             Wire.Writer w = new Wire.Writer().i32(0).i32(901).text("minecraft:chest_minecart");
-            fire(346, w.i64(0).i64(0).i64(0).text(cause.name()));
+            fire(345, w.i64(0).i64(0).i64(0).text(cause.name()));
             expect("CHEST_MINECART " + cause);
         }
-    }
-
-    private static Wire.Writer cart(int refused) {
-        Wire.Writer w = world().i32(STEVE).i32(1).i32(901).text("minecraft:chest_minecart");
-        return w.i64(0).i64(0).i64(0).i32(refused);
     }
 
     private void transformers() throws Exception {

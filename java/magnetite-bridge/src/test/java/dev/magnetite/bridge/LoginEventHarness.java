@@ -230,7 +230,7 @@ final class LoginEventHarness extends BodyEventHarness {
             seen.add("back " + e.getConnection().getProfile().getName() + " " + e.isAsynchronous());
             e.getConnection().completeReconfiguration();
         });
-        fire(345, configuring());
+        fire(344, configuring());
         expect("back Mallory false");
     }
 

@@ -6,12 +6,10 @@ use crate::redstone::container::{read_items, write_items};
 use crate::redstone::testlevel::TestLevel;
 use crate::ticking::testlevel::stack;
 use magnetite_entity::loot::KillerGear;
-use magnetite_entity::loot_refill::{Rules, try_rules};
 use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
-use uuid::Uuid;
 
 const TABLE: &str = "minecraft:chests/simple_dungeon";
 const AT: Pos = [0, 1, 0];
@@ -127,51 +125,19 @@ fn a_cancelled_loot_event_leaves_the_container_empty() {
 }
 
 #[test]
-fn containers_fill_again_when_the_server_wants_it() {
-    try_rules(Some(Rules {
-        refill: true,
-        shortest: -5,
-        longest: -5,
-        ..Rules::default()
-    }));
-    let who = |id: i32| KillerGear {
-        player: Some(Uuid::from_u128(id as u128)),
-        ..KillerGear::unknown(id)
-    };
+fn a_container_fills_only_once() {
     let mut l = world();
     sealed(&mut l, AT, "chest", &[], TABLE);
-    let empty = |l: &mut TestLevel| {
-        let be = l.block_entity_mut(AT).unwrap();
-        write_items(be, &vec![ItemStack::empty(); 27]);
+    let who = KillerGear::unknown(1);
+    assert!(unpack(&mut l, AT, Some(&who)).is_some());
+    let be = l.block_entity_mut(AT).unwrap();
+    let Some(Tag::Compound(record)) = be.data.get("Paper.LootableData") else {
+        panic!("the fill leaves its time");
     };
-    assert!(unpack(&mut l, AT, Some(&who(1))).is_some());
-    assert!(total(&filled(&l, AT, 27)) > 0);
-    empty(&mut l);
-    assert_eq!(unpack(&mut l, AT, None), None, "only players make it fill");
-    assert_eq!(unpack(&mut l, AT, Some(&who(1))), None, "one time each");
-    assert!(unpack(&mut l, AT, Some(&who(2))).is_some());
-    let loot = total(&filled(&l, AT, 27));
-    assert!(loot > 0);
-    // A plugin lets the first player loot again.
-    empty(&mut l);
-    fake::listen();
-    fake::fired();
-    fake::answer(ids::LOOT_REPLENISH, vec![0]);
-    assert!(unpack(&mut l, AT, Some(&who(1))).is_some());
-    let asked = fake::fired();
-    let (_, sent) = asked
-        .iter()
-        .find(|(k, _)| *k == ids::LOOT_REPLENISH)
-        .unwrap();
-    let mut r = fake::read(sent);
-    let head: Vec<_> = (0..6).map_while(|_| r.int()).collect();
-    assert_eq!(head, [1, 0, 0, 1, 0, 1]);
-    // Breaking it drops what is inside and rolls nothing more.
-    empty(&mut l);
-    l.put(AT, "air", &[]);
-    assert_eq!(total(&l.drops), 0);
-    fake::clear_answers();
-    try_rules(None);
+    assert!(record.contains_key("lastFill"));
+    write_items(be, &vec![ItemStack::empty(); 27]);
+    assert_eq!(unpack(&mut l, AT, Some(&who)), None);
+    assert_eq!(total(&filled(&l, AT, 27)), 0);
 }
 
 #[test]

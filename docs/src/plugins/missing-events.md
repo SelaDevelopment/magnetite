@@ -1,6 +1,8 @@
 # Events that never fire
 
-Magnetite connects every event that Paper sends. A rare cause can still be missing.
+Magnetite connects every event that Paper sends with its default settings. A rare cause can still be missing.
+
+`LootableInventoryReplenishEvent` never fires. Paper sends it only when its option to refill loot containers is on, and Magnetite has no such option.
 
 The events below are part of the API too. Paper never sends them either, so a plugin can listen to them without an error and hears nothing on both servers.
 

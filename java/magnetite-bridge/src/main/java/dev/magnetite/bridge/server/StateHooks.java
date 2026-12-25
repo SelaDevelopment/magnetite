@@ -1,7 +1,5 @@
 package dev.magnetite.bridge.server;
 
-import com.destroystokyo.paper.loottable.LootableInventory;
-import com.destroystokyo.paper.loottable.LootableInventoryReplenishEvent;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
@@ -22,8 +20,7 @@ final class StateHooks {
 
     static final int GAME_MODE = 342;
     static final int BLOCK_ENTITY_LOST = 343;
-    static final int LOOT_REPLENISH = 344;
-    static final int ENTITY_REMOVE = 346;
+    static final int ENTITY_REMOVE = 345;
 
     // Events that run on chunk loading threads.
     static final Set<Integer> NETWORK = Set.of(BLOCK_ENTITY_LOST);
@@ -35,8 +32,6 @@ final class StateHooks {
         Hooks.on(GAME_MODE, "GAME_MODE", StateHooks::gameMode, PlayerGameModeChangeEvent::getHandlerList);
         Hooks.on(BLOCK_ENTITY_LOST, "BLOCK_ENTITY_LOST", StateHooks::blockEntityLost,
                 AsyncServerDataFixerRemoveBlockEntityEvent::getHandlerList);
-        Hooks.on(LOOT_REPLENISH, "LOOT_REPLENISH", StateHooks::lootReplenish,
-                LootableInventoryReplenishEvent::getHandlerList);
         Hooks.on(LoginHooks.RECONFIGURE, "RECONFIGURE", LoginHooks::reconfigure,
                 PlayerConnectionReconfigureEvent::getHandlerList);
         Hooks.on(ENTITY_REMOVE, "ENTITY_REMOVE", StateHooks::entityRemove, EntityRemoveEvent::getHandlerList);
@@ -49,18 +44,6 @@ final class StateHooks {
                     EventIn.named(EntityRemoveEvent.Cause.class, in.text(), EntityRemoveEvent.Cause.DISCARD)));
         }
         return Hooks.NONE;
-    }
-
-    private static byte[] lootReplenish(EventIn in) {
-        MagnetitePlayer player = in.player(in.i32());
-        Object holder = in.flag() ? in.entity() : in.block().getState();
-        boolean refused = in.flag();
-        if (player == null || !(holder instanceof LootableInventory inventory)) {
-            return EventIn.result(refused).toBytes();
-        }
-        LootableInventoryReplenishEvent event = new LootableInventoryReplenishEvent(player, inventory);
-        event.setCancelled(refused);
-        return EventIn.result(Hooks.call(in, event).isCancelled()).toBytes();
     }
 
     private static byte[] blockEntityLost(EventIn in) {

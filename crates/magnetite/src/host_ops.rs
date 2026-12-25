@@ -620,7 +620,7 @@ impl GameHost {
             let sealed = world_access::with_chunk(dim, [p[0] >> 4, p[2] >> 4], |c| {
                 let key = magnetite_world::local_key(p[0], p[1], p[2]);
                 let be = c.block_entities.get(&key);
-                be.is_some_and(|be| magnetite_entity::loot_refill::sealed(&be.data))
+                be.is_some_and(|be| magnetite_entity::loot_fill::sealed(&be.data))
             });
             // The loot event may call back into the queue.
             if sealed == Ok(true) {

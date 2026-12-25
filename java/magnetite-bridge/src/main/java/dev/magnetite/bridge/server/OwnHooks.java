@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 public final class OwnHooks {
 
     /** The id of the event. */
-    public static final int OWN_ENTITY = 347;
+    public static final int OWN_ENTITY = 346;
 
     // What Rust asks.
     private static final int HURT = 1;

@@ -394,14 +394,12 @@ pub mod ids {
         GAME_MODE = 342;
         /// An old chunk loses a block entity of a type that no longer exists.
         BLOCK_ENTITY_LOST = 343;
-        /// A loot container is about to fill again.
-        LOOT_REPLENISH = 344;
         /// A player came back to configuration from the game.
-        RECONFIGURE = 345;
+        RECONFIGURE = 344;
         /// An entity goes away for a reason.
-        ENTITY_REMOVE = 346;
+        ENTITY_REMOVE = 345;
         /// The class a plugin wrote for an entity is asked what it does.
-        OWN_ENTITY = 347;
+        OWN_ENTITY = 346;
     }
 
     /// A block spreads to another block.

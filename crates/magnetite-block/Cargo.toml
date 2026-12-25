@@ -18,6 +18,3 @@ serde_json.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true
-
-[dev-dependencies]
-uuid.workspace = true

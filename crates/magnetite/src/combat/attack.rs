@@ -138,7 +138,6 @@ pub(crate) fn gear_of(e: &GameEntity, me: &LootEntity) -> KillerGear {
         luck: attribute(e, "luck") as f32,
         slots: magnetite_entity::loot::slots_used()
             .then(|| std::sync::Arc::new(crate::item_slots::snapshot(e))),
-        player: e.is_player().then_some(e.uuid),
         makes_skull: e.mob().is_some_and(|m| m.x.powered && !m.x.skull_dropped),
     }
 }

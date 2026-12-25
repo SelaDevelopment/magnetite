@@ -5,7 +5,6 @@ use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
 use crate::level::{BeesOut, Dir, Level, Pos, center, offset};
 use crate::state::{self, flag, int, prop, with};
-use magnetite_entity::loot_refill::{forget_table, sealed};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, Holder, ItemStack};
 use magnetite_world::BlockEntity;
@@ -306,12 +305,6 @@ impl Behaviour for Container {
             crate::container_loot::unpack(level, pos, who.as_ref());
             if creative && Self::items(level, pos).iter().any(|i| !i.is_empty()) {
                 drop_whole(level, state, pos, center(pos));
-            }
-            // The dropped box never fills again.
-            if let Some(be) = level.block_entity_mut(pos)
-                && !sealed(&be.data)
-            {
-                forget_table(&mut be.data);
             }
         }
     }

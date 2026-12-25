@@ -9,7 +9,7 @@ use crate::shared_slots::{SharedSlots, Viewing};
 use magnetite_block::{Audience, Dir, Level, flags, redstone as crafter, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
 use magnetite_entity::fresh::Fresh;
-use magnetite_entity::loot_refill::{Due, due};
+use magnetite_entity::loot_fill::sealed;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_entity::{Aabb, Award, OrbReason, TArg, Vec3};
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
@@ -1301,8 +1301,7 @@ fn open_block_as(
     let mut generated = Vec::new();
     if let Backing::Chest(list) = &backing {
         // Only unopened loot containers need the player as a loot party.
-        let by = ctx.player.uuid;
-        let unrolled = |b: &magnetite_world::BlockEntity| due(&b.data, Some(by)) != Due::Nothing;
+        let unrolled = |b: &magnetite_world::BlockEntity| sealed(&b.data);
         if with_level(ctx, |l| {
             list.iter()
                 .any(|&p| l.block_entity(p).is_some_and(unrolled))

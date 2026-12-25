@@ -1235,7 +1235,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         // Safe because entities do not change while block code runs.
         let e = self.entities.and_then(|s| unsafe { s.get_shared(id) });
         let held = e.and_then(|e| e.nbt_rest.as_ref());
-        let due = held.is_some_and(|r| magnetite_entity::loot_refill::sealed(r));
+        let due = held.is_some_and(|r| magnetite_entity::loot_fill::sealed(r));
         if due {
             self.out.container_unpacks.push(id);
         }

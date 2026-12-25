@@ -175,7 +175,7 @@ impl Game {
                 let sealed = cell.is_some_and(|c| {
                     let key = magnetite_world::local_key(pos[0], pos[1], pos[2]);
                     let be = unsafe { c.get() }.block_entities.get(&key);
-                    be.is_some_and(|be| magnetite_entity::loot_refill::sealed(&be.data))
+                    be.is_some_and(|be| magnetite_entity::loot_fill::sealed(&be.data))
                 });
                 if sealed {
                     self.with_level(|l| {

@@ -11,7 +11,6 @@ use magnetite_data::entity_data::{
     throwable_item_projectile as thrown,
 };
 use magnetite_entity::Gone;
-use magnetite_entity::loot_refill::{self, Due};
 use magnetite_entity::{
     BlockView, BoatStatus, CartKind, Effect, Ext, GameOp, Missile, SplashHit, ThingKind,
     WIDEST_CLOUD, collect_boxes, mth,
@@ -19,7 +18,7 @@ use magnetite_entity::{
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
-/// Saved key Paper keeps the loot refill state under.
+/// Saved key Paper keeps the state of a loot container under.
 const LOOTABLE: &str = "Paper.LootableData";
 
 fn compound_bytes(c: &Compound) -> Prop {
@@ -61,7 +60,7 @@ fn cart_block(e: &GameEntity) -> i32 {
     }
 }
 
-// Loot table, seed and Paper refill data of a container entity.
+// Loot table, seed and Paper data of a container entity.
 fn read_loot(e: &GameEntity, key: &str) -> Option<Prop> {
     let rest = e.nbt_rest.as_deref();
     Some(match key {
@@ -90,15 +89,12 @@ fn read_loot(e: &GameEntity, key: &str) -> Option<Prop> {
 
 /// True while a chest vehicle holds a loot table that was not rolled yet.
 pub(crate) fn sealed(e: &GameEntity) -> bool {
-    let held = e.nbt_rest.as_ref();
-    held.is_some_and(|r| loot_refill::sealed(r))
+    e.has_sealed_loot()
 }
 
 /// Rolls the loot a chest vehicle still holds back.
 pub(crate) fn unpack(e: &mut GameEntity, opener: Option<&mut GameEntity>) {
-    let by = opener.as_deref().filter(|o| o.is_player()).map(|o| o.uuid);
-    let held = e.nbt_rest.as_ref();
-    if held.is_none_or(|r| loot_refill::due(r, by) == Due::Nothing) {
+    if !sealed(e) {
         return;
     }
     let who = opener.as_deref().map(crate::cmd_host::killer_gear);

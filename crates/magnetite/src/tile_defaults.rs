@@ -38,7 +38,7 @@ fn all() -> &'static HashMap<String, Compound> {
 /// Adds the fields that a block entity does not have yet.
 pub(crate) fn fill(be: &mut BlockEntity) {
     // A container with a loot table saves no items.
-    let looted = magnetite_entity::loot_refill::sealed(&be.data);
+    let looted = magnetite_entity::loot_fill::sealed(&be.data);
     for (key, value) in all().get(&be.kind).into_iter().flatten() {
         let held = be.data.contains_key(key) || looted && key == "Items";
         if !held {

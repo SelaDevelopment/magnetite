@@ -38,7 +38,6 @@ pub(crate) mod sub {
     pub const SHARED: i32 = 21;
     pub const RESPAWN_SPOT: i32 = 22;
     pub const BOARD: i32 = 23;
-    pub const LOOT_RULES: i32 = 24;
     pub const RUNNING: i32 = 25;
     pub const MOTD: i32 = 26;
     pub const SOFTWARE: i32 = 27;
@@ -520,12 +519,6 @@ impl GameHost {
             sub::KEPT => self.kept_op(r, w)?,
             sub::RESPAWN_SPOT => respawn_spot(r, w)?,
             sub::BOARD => self.board_op(r, w)?,
-            sub::LOOT_RULES => {
-                let rules = magnetite_entity::loot_refill::rules();
-                w.int(i32::from(rules.refill))
-                    .int(i32::from(rules.once))
-                    .long(rules.again_after.unwrap_or(-1));
-            }
             sub::TEXT => {
                 let text = magnetite_command::lang::english(&text(r)?);
                 w.int(i32::from(text.is_some()))

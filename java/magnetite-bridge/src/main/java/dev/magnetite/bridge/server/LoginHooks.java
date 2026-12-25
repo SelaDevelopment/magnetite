@@ -48,7 +48,7 @@ final class LoginHooks {
     static final int JOIN_PLACE = 318;
     static final int CONNECTION_CLOSE = 319;
     static final int KICK = 320;
-    static final int RECONFIGURE = 345;
+    static final int RECONFIGURE = 344;
 
     // Events that run on network threads.
     static final Set<Integer> NETWORK = Set.of(HANDSHAKE, PRE_LOGIN, RECONFIGURE, ENTRY_PLACE);

@@ -2007,8 +2007,6 @@ pub struct KillerGear {
     pub luck: f32,
     /// Its numbered slots.
     pub slots: Option<Arc<crate::SlotSnapshot>>,
-    /// The account of a player.
-    pub player: Option<uuid::Uuid>,
     /// A charged creeper that has not made a skull yet.
     pub makes_skull: bool,
 }

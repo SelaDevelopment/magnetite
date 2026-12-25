@@ -7,8 +7,7 @@ use crate::redstone::is_conductor;
 use crate::state::block_id;
 use magnetite_entity::Rng;
 use magnetite_entity::loot::{KillerGear, LootContext, LootExtra, LootWorld};
-use magnetite_entity::loot_fill::{Holder, fill};
-use magnetite_entity::loot_refill::{self, Due};
+use magnetite_entity::loot_fill::{Holder, fill, sealed, take_table};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
@@ -39,24 +38,16 @@ fn loot_slots(kind: &str) -> Option<usize> {
     })
 }
 
-/// Fills a container that is due for loot and names the table.
+/// Fills a container whose loot table was not rolled yet and names the table.
 pub fn unpack(level: &mut dyn Level, pos: Pos, who: Option<&KillerGear>) -> Option<String> {
-    let player = who.and_then(|w| w.player);
     let be = level.block_entity(pos)?;
     let size = loot_slots(&be.kind)?;
-    match (loot_refill::due(&be.data, player), who) {
-        (Due::First, _) => {}
-        (Due::Again { refused }, Some(who)) => {
-            let at = pos.map(|v| f64::from(v) + 0.5);
-            if !loot_refill::allowed(who, Holder::Block(pos), at, refused) {
-                return None;
-            }
-        }
-        _ => return None,
+    if !sealed(&be.data) {
+        return None;
     }
     let be = level.block_entity_mut(pos)?;
-    // The container notes the fill first.
-    let (table, seed) = loot_refill::take_table(&mut be.data, player)?;
+    // The container forgets its table first.
+    let (table, seed) = take_table(&mut be.data)?;
     let mut items: Vec<ItemStack> = (0..size).filter_map(|i| container_slot(be, i)).collect();
     let level = RefCell::new(level);
     let biomes = Biomes(&level);

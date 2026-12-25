@@ -1113,7 +1113,6 @@ dependencies = [
  "magnetite-protocol",
  "magnetite-world",
  "serde_json",
- "uuid",
 ]
 
 [[package]]

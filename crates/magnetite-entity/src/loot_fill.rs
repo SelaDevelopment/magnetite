@@ -4,13 +4,39 @@ use crate::loot::{
     KillerGear, LootContext, LootExtra, LootWorld, fill_loot, loot_table, mob_env, place_in_slots,
     roll_table_raw, roll_with_sequence, split_stacks,
 };
-use crate::loot_refill::{self, Due};
 use crate::plugin_hooks::{self as hooks, ids};
 use crate::{Entity, Rng};
+use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 use serde_json::Value;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+
+const TABLE: &str = "LootTable";
+const SEED: &str = "LootTableSeed";
+const RECORD: &str = "Paper.LootableData";
+
+/// True while nobody rolled the loot table of this saved data.
+pub fn sealed(data: &Compound) -> bool {
+    data.get(TABLE).and_then(Tag::as_str).is_some()
+}
+
+/// Takes the loot table and its seed out of saved data and notes the time of the fill.
+pub fn take_table(data: &mut Compound) -> Option<(String, i64)> {
+    let table = data.get(TABLE).and_then(Tag::as_str)?.to_owned();
+    data.shift_remove(TABLE);
+    let seed = data.shift_remove(SEED);
+    let mut record = match data.shift_remove(RECORD) {
+        Some(Tag::Compound(c)) => c,
+        _ => Compound::new(),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    record.insert("lastFill".into(), Tag::Long(now));
+    data.insert(RECORD.into(), Tag::Compound(record));
+    Some((table, seed.as_ref().and_then(Tag::as_i64).unwrap_or(0)))
+}
 
 /// The container of a fill.
 #[derive(Debug, Clone, Copy)]
@@ -154,7 +180,7 @@ impl<P> Entity<P> {
         who: Option<&KillerGear>,
         world: Option<&dyn LootWorld>,
     ) -> Option<String> {
-        if !self.may_roll(who) {
+        if !self.has_sealed_loot() {
             return None;
         }
         let mut items = std::mem::take(self.chest_items_mut()?);
@@ -178,25 +204,14 @@ impl<P> Entity<P> {
         self.drop_items(&items, fx);
     }
 
-    // True when opening this vehicle rolls its loot table.
-    fn may_roll(&mut self, who: Option<&KillerGear>) -> bool {
-        let Some(saved) = self.nbt_rest.as_ref() else {
-            return false;
-        };
-        match (loot_refill::due(saved, who.and_then(|w| w.player)), who) {
-            (Due::First, _) => true,
-            (Due::Again { refused }, Some(who)) => {
-                let (id, kind, at) = (self.id, self.kind.name, self.pos.to_array());
-                let holder = Holder::Entity(id, kind);
-                crate::lend(self, || loot_refill::allowed(who, holder, at, refused))
-            }
-            _ => false,
-        }
+    /// True while nobody rolled the loot table of this vehicle.
+    pub fn has_sealed_loot(&self) -> bool {
+        self.nbt_rest.as_ref().is_some_and(|saved| sealed(saved))
     }
 
     /// Rolls the loot nobody has seen yet into items that are lent out.
     pub(crate) fn unpack_items(&mut self, items: &mut [ItemStack]) {
-        if self.may_roll(None) {
+        if self.has_sealed_loot() {
             self.roll_items(items, None, None);
         }
     }
@@ -207,8 +222,7 @@ impl<P> Entity<P> {
         who: Option<&KillerGear>,
         world: Option<&dyn LootWorld>,
     ) -> Option<String> {
-        let player = who.and_then(|w| w.player);
-        let (table, seed) = loot_refill::take_table(self.nbt_rest.as_deref_mut()?, player)?;
+        let (table, seed) = take_table(self.nbt_rest.as_deref_mut()?)?;
         let ctx = LootContext {
             this: who.map(|w| &w.entity),
             origin: Some([self.pos.x, self.pos.y, self.pos.z]),

@@ -470,7 +470,6 @@ pub(crate) const NET_THREAD: &str = "magnetite-net";
 
 /// Binds the listener and builds the game without starting the tick loop.
 pub(crate) fn prepare(config: Config) -> anyhow::Result<Prepared> {
-    magnetite_entity::loot_refill::set_rules(config.loot.rules()?);
     let off = config.saving.off();
     if !off.is_empty() {
         tracing::info!("Not saved for players: {}", off.join(", "));

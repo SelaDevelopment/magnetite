@@ -1,6 +1,5 @@
 // Block entity data carried by items.
 
-use magnetite_entity::loot_refill::sealed;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use magnetite_world::BlockEntity;
@@ -200,7 +199,6 @@ fn saved_component(be: &BlockEntity, name: &str) -> Option<Tag> {
             Tag::List(vec![Tag::Compound(c)])
         }),
         "container" => be.data.get("Items").map(container_from_items),
-        "container_loot" if !sealed(&be.data) => None,
         "container_loot" => be.data.get("LootTable").map(|t| {
             let mut c = Compound::new();
             c.insert("loot_table".into(), t.clone());

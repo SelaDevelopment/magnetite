@@ -18,7 +18,6 @@ import com.destroystokyo.paper.loottable.LootableInventory;
 import dev.magnetite.bridge.inventory.PotionLevels;
 import dev.magnetite.bridge.inventory.ThingInventories;
 import dev.magnetite.bridge.nbt.Nbt;
-import dev.magnetite.bridge.server.LootRules;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.Effects;
 import dev.magnetite.bridge.world.LegacyData;
@@ -1029,7 +1028,7 @@ final class ThingFixtures {
         };
     }
 
-    // Loot table, seed and the Paper refill data of a container entity.
+    // Loot table, seed and the Paper data of a container entity.
     private static @Nullable Object lootable(int id, Object proxy, String n, @Nullable Object arg, Object[] a) {
         switch (n) {
             case "getLootTable" -> {
@@ -1054,7 +1053,7 @@ final class ThingFixtures {
                 return proxy;
             }
             case "isRefillEnabled" -> {
-                return LootRules.current().refill();
+                return false;
             }
             case "hasBeenFilled" -> {
                 return lootLong(id, "lastFill", -1) != -1;
@@ -1083,7 +1082,7 @@ final class ThingFixtures {
                 return looted(id, uuidOf(arg));
             }
             case "canPlayerLoot" -> {
-                return LootRules.current().allows(looted(id, uuidOf(arg)));
+                return looted(id, uuidOf(arg)) == null;
             }
             case "setHasPlayerLooted" -> {
                 return setLooted(id, uuidOf(arg), (Boolean) a[1]);

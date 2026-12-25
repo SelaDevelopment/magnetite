@@ -93,8 +93,6 @@ pub struct Config {
     pub connections: ConnectionSettings,
     /// Built-in Magnetite commands.
     pub commands: CommandSettings,
-    /// Refills of loot containers.
-    pub loot: LootSettings,
     /// What the server writes for each player.
     pub saving: SavingSettings,
     /// Vanilla worlds that can stay away.
@@ -330,78 +328,6 @@ impl SavingSettings {
     }
 }
 
-/// The loot table of magnetite.toml.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
-pub struct LootSettings {
-    /// Containers with a loot table fill again after a while.
-    pub auto_replenish: bool,
-    /// Shortest wait for a refill.
-    pub refresh_min: String,
-    /// Longest wait for a refill.
-    pub refresh_max: String,
-    /// Most fills of one container. Minus one has no limit.
-    pub max_refills: i64,
-    /// Every fill rolls new loot.
-    pub reset_seed_on_fill: bool,
-    /// A player loots a container only once.
-    pub restrict_player_reloot: bool,
-    /// Wait until the same player may loot again. Can be disabled.
-    pub restrict_player_reloot_time: String,
-}
-
-impl Default for LootSettings {
-    fn default() -> Self {
-        Self {
-            auto_replenish: false,
-            refresh_min: "12h".into(),
-            refresh_max: "2d".into(),
-            max_refills: -1,
-            reset_seed_on_fill: true,
-            restrict_player_reloot: true,
-            restrict_player_reloot_time: "disabled".into(),
-        }
-    }
-}
-
-// Seconds of a time such as 12h or 2d.
-fn seconds(text: &str) -> Option<i64> {
-    let text = text.trim();
-    let unit = match text.chars().last()? {
-        's' => 1,
-        'm' => 60,
-        'h' => 60 * 60,
-        'd' => 24 * 60 * 60,
-        _ => return None,
-    };
-    let count: i64 = text[..text.len() - 1].parse().ok()?;
-    (count >= 0).then(|| count.checked_mul(unit)).flatten()
-}
-
-impl LootSettings {
-    /// Builds the refill rules.
-    pub fn rules(&self) -> anyhow::Result<magnetite_entity::loot_refill::Rules> {
-        let read = |key: &str, text: &str| {
-            seconds(text)
-                .ok_or_else(|| anyhow::anyhow!("loot.{key}: {text} is not a time such as 12h"))
-        };
-        let shortest = read("refresh_min", &self.refresh_min)?;
-        let again = match self.restrict_player_reloot_time.as_str() {
-            "disabled" => None,
-            text => Some(read("restrict_player_reloot_time", text)? * 1000),
-        };
-        Ok(magnetite_entity::loot_refill::Rules {
-            refill: self.auto_replenish,
-            shortest,
-            longest: read("refresh_max", &self.refresh_max)?.max(shortest),
-            most: (self.max_refills >= 0).then_some(self.max_refills),
-            new_seed: self.reset_seed_on_fill,
-            once: self.restrict_player_reloot,
-            again_after: again,
-        })
-    }
-}
-
 /// The connections table of magnetite.toml.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -576,7 +502,6 @@ impl Default for Config {
             proxy: ProxySettings::default(),
             connections: ConnectionSettings::default(),
             commands: CommandSettings::default(),
-            loot: LootSettings::default(),
             saving: SavingSettings::default(),
             worlds: WorldSettings::default(),
             rate_limit: 0,
@@ -675,19 +600,6 @@ max_waiting_per_address = 32
 # Milliseconds one address waits between two logins. Unless it is set here
 # connection-throttle of bukkit.yml counts, and 4000 without that file
 # throttle_ms = 4000
-
-# Chests and other containers with a loot table can fill again after a while.
-# Times are a number with s, m, h or d
-[loot]
-auto_replenish = false
-refresh_min = "12h"
-refresh_max = "2d"
-# Most fills of one container where -1 means no limit
-max_refills = -1
-reset_seed_on_fill = true
-# A player loots a container only once unless a time is set
-restrict_player_reloot = true
-restrict_player_reloot_time = "disabled"
 
 # Running behind a proxy. With a proxy mode on, Mojang login is skipped.
 # Keep online-mode true when the proxy checks accounts, so signed chat keeps working.
@@ -1157,28 +1069,6 @@ ping = false
         assert_eq!(off("[saving]\nadvancements = false\n"), ["advancements"]);
         let all = "[saving]\nplayer_data = false\nadvancements = false\nstats = false\n";
         assert_eq!(off(all), ["player data", "advancements", "stats"]);
-    }
-
-    #[test]
-    fn loot_table_sets_the_refill_rules() {
-        let of = |text: &str| toml::from_str::<Config>(text).unwrap().loot.rules();
-        let usual = of("").unwrap();
-        assert_eq!(usual, magnetite_entity::loot_refill::Rules::default());
-        let written: Config = toml::from_str(TEMPLATE).unwrap();
-        assert_eq!(written.loot.rules().unwrap(), usual);
-        let mine = of("[loot]
-auto_replenish = true
-refresh_min = \"90s\"
-refresh_max = \"1m\"
-max_refills = 3
-restrict_player_reloot_time = \"2h\"
-")
-        .unwrap();
-        assert!(mine.refill);
-        assert_eq!((mine.shortest, mine.longest, mine.most), (90, 90, Some(3)));
-        assert_eq!(mine.again_after, Some(7_200_000));
-        assert!(of("[loot]\nrefresh_min = \"soon\"\n").is_err());
-        assert!(of("[loot]\nrefresh_min = \"-1h\"\n").is_err());
     }
 
     #[test]
