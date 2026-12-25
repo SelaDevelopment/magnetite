@@ -12,7 +12,7 @@ use magnetite_text::Component;
 use magnetite_world::BlockEntity;
 use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const NETHER: &str = "minecraft:the_nether";
@@ -123,6 +123,10 @@ pub(crate) struct MapData {
     drawn: bool,
     // Players came, went or got a picture since plugins last looked.
     viewers_changed: bool,
+    // A plugin drew pixels that no file has.
+    loose: bool,
+    // Tick of the last look at the map.
+    used: u64,
 }
 
 /// What the map needs to know about a player.
@@ -218,6 +222,8 @@ impl MapData {
             dirty: true,
             drawn: true,
             viewers_changed: true,
+            loose: false,
+            used: 0,
         }
     }
 
@@ -331,6 +337,7 @@ impl MapData {
             let at = (d.y + i) * 128 + d.x;
             self.colors[at..at + d.width].copy_from_slice(row);
         }
+        self.loose = true;
         let min = (d.x as i32, d.y as i32);
         let max = ((d.x + d.width) as i32 - 1, (d.y + height) as i32 - 1);
         for h in self.holders.values_mut() {
@@ -834,12 +841,23 @@ const KNOWN_FILE: &str = "data/magnetite_known_structures.dat";
 /// How many ids without a map are remembered.
 const MOST_MISSING: usize = 4096;
 
+/// Ticks until a map whose file did not open is looked up again.
+const RETRY_AFTER: u64 = 100;
+
+/// How many maps stay in memory without anybody looking at them.
+const MOST_RESTING: usize = 1024;
+
+/// Ticks without a look until a map may leave the memory.
+const RESTS_AFTER: u64 = 600;
+
 /// Every map of a world.
 pub(crate) struct MapStore {
     root: PathBuf,
     maps: HashMap<i32, MapData>,
-    // Ids without a readable file.
-    missing: HashSet<i32>,
+    // Ids without a readable file and the tick of the next try.
+    missing: HashMap<i32, u64>,
+    // Ids whose map left the memory.
+    rested: HashSet<i32>,
     last_id: i32,
     index_dirty: bool,
     time: u64,
@@ -895,7 +913,8 @@ impl MapStore {
         Self {
             root,
             maps: HashMap::new(),
-            missing: HashSet::new(),
+            missing: HashMap::new(),
+            rested: HashSet::new(),
             last_id,
             index_dirty: false,
             unseen: Vec::new(),
@@ -913,30 +932,58 @@ impl MapStore {
     /// Map data by id.
     pub fn get(&mut self, id: i32) -> Option<&mut MapData> {
         if !self.maps.contains_key(&id) {
-            if self.missing.contains(&id) {
+            if self.missing.get(&id).is_some_and(|&end| self.time < end) {
                 return None;
             }
-            let Some(m) = self.read(id) else {
+            let read = self.read(id);
+            let end = read.as_ref().map_or(self.time + RETRY_AFTER, |_| u64::MAX);
+            let Some(m) = read.unwrap_or_default() else {
                 if self.missing.len() >= MOST_MISSING {
                     self.missing.clear();
                 }
-                self.missing.insert(id);
+                self.missing.insert(id, end);
                 return None;
             };
+            self.missing.remove(&id);
             self.maps.insert(id, m);
-            self.unseen.push(id);
+            if !self.rested.remove(&id) {
+                self.unseen.push(id);
+            }
         }
-        self.maps.get_mut(&id)
+        let m = self.maps.get_mut(&id)?;
+        m.used = self.time;
+        Some(m)
+    }
+
+    /// Lets saved maps nobody looked at for a while leave the memory once there are many.
+    pub fn rest(&mut self, wrote: impl Fn(&Path) -> bool) {
+        let over = self.maps.len().saturating_sub(MOST_RESTING);
+        if over == 0 {
+            return;
+        }
+        let idle = |m: &MapData| !m.dirty && !m.loose && m.used + RESTS_AFTER <= self.time;
+        let maps = self.maps.iter().filter(|(_, m)| idle(m));
+        let mut old: Vec<(u64, i32)> = maps.map(|(&id, m)| (m.used, id)).collect();
+        old.sort_unstable();
+        for (_, id) in old.into_iter().take(over) {
+            if wrote(&self.path(id)) {
+                self.maps.remove(&id);
+                self.missing.remove(&id);
+                self.rested.insert(id);
+            }
+        }
     }
 
     // Reads a map from its file.
-    fn read(&self, id: i32) -> Option<MapData> {
-        let c = crate::storage::read_file(&self.path(id))?;
-        MapData::from_nbt(c.get("data")?.as_compound()?, self.time)
+    fn read(&self, id: i32) -> std::io::Result<Option<MapData>> {
+        let c = crate::storage::try_file(&self.path(id))?;
+        let data = c.as_ref().and_then(|c| c.get("data")?.as_compound());
+        Ok(data.and_then(|d| MapData::from_nbt(d, self.time)))
     }
 
     /// Adds a map and returns its id.
-    pub fn add(&mut self, data: MapData) -> i32 {
+    pub fn add(&mut self, mut data: MapData) -> i32 {
+        data.used = self.time;
         self.last_id += 1;
         self.index_dirty = true;
         self.maps.insert(self.last_id, data);
@@ -945,10 +992,11 @@ impl MapStore {
     }
 
     /// Stores a map under an id. False when the id is out of range.
-    pub fn put(&mut self, id: i32, data: MapData) -> bool {
+    pub fn put(&mut self, id: i32, mut data: MapData) -> bool {
         if !(0..i32::MAX).contains(&id) {
             return false;
         }
+        data.used = self.time;
         self.raise(id);
         self.maps.insert(id, data);
         self.unseen.push(id);
@@ -991,6 +1039,7 @@ impl MapStore {
             let path = self.path(id);
             if let Some(m) = self.maps.get_mut(&id) {
                 m.dirty = false;
+                m.loose = false;
                 out.push((path, wrap(m.to_nbt())));
             }
         }
@@ -1568,7 +1617,11 @@ impl Game {
         for (path, tag) in self.raids.take_saves() {
             self.store.files.write(path, tag, false);
         }
-        let saves = self.maps.lock().take_saves();
+        let saves = {
+            let mut maps = self.maps.lock();
+            maps.rest(|path| self.store.files.wrote(path));
+            maps.take_saves()
+        };
         for (path, tag) in saves {
             self.store.files.write(path, tag, false);
         }

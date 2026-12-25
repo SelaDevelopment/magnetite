@@ -52,6 +52,8 @@ struct Job {
 struct Pending {
     queue: VecDeque<PathBuf>,
     jobs: HashMap<PathBuf, Job>,
+    // Files whose last write failed.
+    failed: HashSet<PathBuf>,
     busy: bool,
     closing: bool,
 }
@@ -95,12 +97,18 @@ fn read_tag(path: &Path) -> std::io::Result<Option<Compound>> {
 
 /// Reads a gzip or plain NBT file. A damaged one is copied first.
 pub(crate) fn read_file(path: &Path) -> Option<Compound> {
-    read_tag(path).unwrap_or_else(|e| {
+    try_file(path).unwrap_or_default()
+}
+
+/// Reads a file. An error means that another try may read it.
+pub(crate) fn try_file(path: &Path) -> std::io::Result<Option<Compound>> {
+    read_tag(path).or_else(|e| {
         tracing::error!("could not read {}: {e}", path.display());
-        if files::is_damage(&e) {
-            let _ = files::set_aside(path);
+        if !files::is_damage(&e) {
+            return Err(e);
         }
-        None
+        let _ = files::set_aside(path);
+        Ok(None)
     })
 }
 
@@ -176,11 +184,17 @@ impl FileWriter {
                     s.wake.wait(&mut st);
                 }
             };
-            if let Err(e) = replace_file(&path, &job.tag, job.keep_old) {
+            let saved = replace_file(&path, &job.tag, job.keep_old);
+            if let Err(e) = &saved {
                 tracing::error!("saving {} failed: {e}", path.display());
             }
             let mut st = s.state.lock();
             st.busy = false;
+            if saved.is_ok() {
+                st.failed.remove(&path);
+            } else {
+                st.failed.insert(path.clone());
+            }
             // A newer write for the same file stays queued.
             let same = |j: &Job| Arc::ptr_eq(&j.tag, &job.tag);
             if st.jobs.get(&path).is_some_and(same) && !st.queue.contains(&path) {
@@ -215,6 +229,14 @@ impl FileWriter {
             .jobs
             .get(path)
             .map(|j| j.tag.as_ref().clone())
+    }
+
+    /// True when the last version of a file is on the disk.
+    pub(crate) fn wrote(&self, path: &Path) -> bool {
+        let st = self.shared.state.lock();
+        let open = st.jobs.contains_key(path) || st.failed.contains(path);
+        drop(st);
+        !open && path.exists()
     }
 
     /// Reads a file.
@@ -2584,6 +2606,25 @@ mod tests {
         let d = std::env::temp_dir().join(format!("magnetite-store-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn a_file_that_did_not_save_does_not_count_as_written() {
+        let dir = temp("failed");
+        let w = FileWriter::new();
+        let tag = || compound(vec![("v", Tag::Int(1))]);
+        let path = dir.join("a.dat");
+        // A folder in its place keeps the file from being written.
+        std::fs::create_dir_all(path.join("inside")).unwrap();
+        w.write(path.clone(), tag(), false);
+        w.flush();
+        assert!(!w.wrote(&path));
+        std::fs::remove_dir_all(&path).unwrap();
+        w.write(path.clone(), tag(), false);
+        w.flush();
+        assert!(w.wrote(&path));
+        w.close();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

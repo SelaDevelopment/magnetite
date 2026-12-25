@@ -334,3 +334,21 @@ fn a_trident_on_its_way_back_comes_only_to_its_owner() {
     assert!(!taken(&mut s, other, true), "it belongs to someone else");
     assert!(taken(&mut s, id, true));
 }
+
+#[test]
+fn a_player_makes_one_map_in_a_tick() {
+    let (mut s, id) = server("deeds-maps");
+    hold(&mut s, "map 20");
+    let last = |s: &TestServer| s.game.maps.lock().raise(-1);
+    let first = last(&s);
+    for made in 1..=2 {
+        let (_, _) = run(&mut s, id, &|| {}, &|ctx| {
+            for _ in 0..10 {
+                use_item(ctx);
+            }
+        });
+        s.tick();
+        assert_eq!(last(&s), first + made);
+        assert_eq!(held(&mut s, id, 0), ("map", 20 - made));
+    }
+}

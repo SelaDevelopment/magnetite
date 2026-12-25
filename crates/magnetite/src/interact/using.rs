@@ -625,9 +625,15 @@ fn empty_map(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, mut item: ItemSt
     if m.spectator() {
         return UseResult::Pass;
     }
-    let Some(maps) = ctx.player.player().map(|p| p.maps.clone()) else {
+    let tick = ctx.shared.tick;
+    let Some(p) = ctx.player.player_mut() else {
         return UseResult::Pass;
     };
+    // Every map stays on the disk for good.
+    if p.actions.mapped.replace(tick) == Some(tick) {
+        return UseResult::Fail;
+    }
+    let maps = p.maps.clone();
     let map = maps.lock().create(
         ctx.player.pos.x.floor(),
         ctx.player.pos.z.floor(),
