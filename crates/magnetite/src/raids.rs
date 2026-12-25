@@ -21,6 +21,8 @@ const RAID_TIMEOUT: i64 = 48_000;
 // Times a raider was seen outside of the village before it leaves the raid.
 const STRAY: i32 = 30;
 const MAX_OMEN: i32 = 5;
+/// The most waves a raid has before its bonus wave.
+const MOST_WAVES: i32 = 7;
 // Counts of raiders per wave.
 const SPAWNS: [[i32; 8]; 5] = [
     [0, 0, 2, 0, 1, 4, 2, 5],
@@ -1212,10 +1214,11 @@ impl Raid {
         r.active = flag("active");
         r.ticks_active = c.get("ticks_active").and_then(Tag::as_i64).unwrap_or(0);
         r.omen_level = int("raid_omen_level");
-        r.groups_spawned = int("groups_spawned");
+        r.num_groups = int("group_count").clamp(0, MOST_WAVES);
+        let most = r.num_groups + i32::from(r.has_bonus_wave());
+        r.groups_spawned = int("groups_spawned").clamp(0, most);
         r.cooldown = int("cooldown_ticks");
         r.post_ticks = int("post_raid_ticks");
-        r.num_groups = int("group_count");
         let health = c.get("total_health").and_then(Tag::as_f64);
         r.total_health = health.unwrap_or(0.0) as f32;
         r.status = match c.get("status") {
@@ -1396,7 +1399,7 @@ impl Raids {
                 let (id, waves) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?);
                 let raid = world.raids.iter_mut().find(|x| x.id == id).ok_or(-1)?;
                 // At least one wave and at most the seven of hard.
-                if !(1..=7).contains(&waves) || waves < raid.groups_spawned {
+                if !(1..=MOST_WAVES).contains(&waves) || waves < raid.groups_spawned {
                     return Err(-1);
                 }
                 raid.num_groups = waves;
@@ -1448,6 +1451,41 @@ mod village_tests;
 mod tests {
     use super::*;
     use magnetite_data::dims;
+
+    #[test]
+    fn saved_raids_never_ask_for_waves_that_do_not_exist() {
+        use magnetite_nbt::Tag;
+        for (waves, spawned) in [(20, 10), (20, 20), (5, -7), (-3, 4), (i32::MAX, i32::MIN)] {
+            for omen in [0, 5] {
+                let (mut s, id, _) = crate::mob_world::tests::world("raid-waves");
+                let at = s.game.entities.get(id).expect("player").pos;
+                let at = [at.x, at.y, at.z].map(|v| v.floor() as i32);
+                let mut saved = Raid::new(at, 2).to_nbt();
+                saved.insert("group_count".into(), Tag::Int(waves));
+                saved.insert("groups_spawned".into(), Tag::Int(spawned));
+                saved.insert("raid_omen_level".into(), Tag::Int(omen));
+                let raid = Raid::from_nbt(&saved).expect("parses");
+                s.game.raids.active = s.game.dims.active;
+                s.game.raids.cur_mut().push(raid);
+                for _ in 0..9 {
+                    let r = &mut s.game.raids.cur_mut()[0];
+                    r.cooldown = 0;
+                    r.raiders.clear();
+                    if r.should_spawn_group() {
+                        spawn_group(&mut s.game, 0, at);
+                    }
+                }
+                let r = &s.game.raids.cur()[0];
+                assert!(!r.has_more_waves(), "{waves} {spawned} {omen}");
+            }
+        }
+        // A raid after its bonus wave stays after it.
+        let mut r = Raid::new([0, 64, 0], 2);
+        r.omen_level = 2;
+        r.groups_spawned = r.num_groups + 1;
+        let back = Raid::from_nbt(&r.to_nbt()).expect("parses");
+        assert!(!back.has_more_waves());
+    }
 
     #[test]
     fn raid_roundtrips_through_nbt() {
