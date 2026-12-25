@@ -30,6 +30,10 @@ fn play_packets_with_bytes_left_over_are_refused() {
         if id == sb::CUSTOM_PAYLOAD {
             continue;
         }
+        // Creative items are read once the player is known to be creative.
+        if id == sb::SET_CREATIVE_MODE_SLOT {
+            continue;
+        }
         seen.insert(id);
         let mut long = body.to_vec();
         long.push(0);

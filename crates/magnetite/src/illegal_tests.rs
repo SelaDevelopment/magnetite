@@ -51,7 +51,7 @@ fn step(x: f64, yaw: f32) -> Inbound {
 #[test]
 fn only_items_of_creative_players_are_read() {
     let sent = |ctx: &mut PlayerCtx<'_, '_, '_>| {
-        for body in [vec![0, 36, 0], vec![0, 36, 1, 1, 200]] {
+        for body in [vec![0, 36, 0], vec![0, 36, 1, 1, 200], vec![0, 36, 0, 0]] {
             crate::packets::route(ctx, sb::SET_CREATIVE_MODE_SLOT, &body);
         }
     };
@@ -60,7 +60,7 @@ fn only_items_of_creative_players_are_read() {
         ctx.player.player_mut().expect("a player").creative = true;
         sent(ctx);
     });
-    assert_eq!(got, ["ILLEGAL_ACTION"]);
+    assert_eq!(got, ["ILLEGAL_ACTION"; 2]);
 }
 
 #[test]
