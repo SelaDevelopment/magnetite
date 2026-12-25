@@ -85,6 +85,30 @@ fn unloading_without_save_drops_what_changed_since_the_last_save() {
     assert!(border.is_none(), "later saves leave the world alone");
 }
 
+#[test]
+fn the_generator_of_an_unloaded_world_goes_away() {
+    let mut s = TestServer::new("worlds-generators");
+    let mut c = creator("worlds_test:generators");
+    c.kind = "normal".into();
+    let mut last = None;
+    for round in 0..3 {
+        let id = s.game.plugin_create_world(&c).expect("created").id;
+        let made = s.game.with_dim(id, |g| {
+            g.ensure_chunk(ChunkPos::new(0, 0));
+            std::sync::Arc::downgrade(g.chunkgen.as_ref().expect("a generator").generator())
+        });
+        let made = made.expect("loaded");
+        s.game.plugin_unload_world(id, round != 1).expect("unloads");
+        let start = std::time::Instant::now();
+        while made.strong_count() > 0 {
+            assert!(start.elapsed().as_secs() < 60, "round {round} keeps it");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        last = Some(made);
+    }
+    assert!(last.is_some_and(|w| w.upgrade().is_none()));
+}
+
 // A data pack biome that uses vanilla features and carvers.
 fn glade_json() -> Value {
     json!({

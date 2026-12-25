@@ -15,7 +15,7 @@ use magnetite_worldgen::blending::{
 use magnetite_worldgen::feature::WriteLimits;
 use magnetite_worldgen::generator::TerrainInput;
 use magnetite_worldgen::packed::PackedTerrain;
-use magnetite_worldgen::structure::{SavedStarts, StructureGenerator};
+use magnetite_worldgen::structure::{SavedStarts, Starts, StructureGenerator};
 use magnetite_worldgen::{
     Dimension, Grown, HeightmapKind, NoiseBlocks, TerrainBlocks, TerrainChunk, WorldGenerator,
 };
@@ -238,12 +238,12 @@ impl Serve for () {
 const NAP: std::time::Duration = std::time::Duration::from_millis(50);
 
 struct Inner {
-    generator: &'static WorldGenerator,
+    generator: Arc<WorldGenerator>,
     // Plugin stages of a plugin world.
     stages: Option<Arc<dyn Stages>>,
     // Dimension id the finished chunks belong to.
     dim: u8,
-    structures: StructureGenerator<'static>,
+    starts: Arc<Starts>,
     pool: rayon::ThreadPool,
     state: Mutex<State>,
     done: Condvar,
@@ -272,6 +272,12 @@ struct Inner {
     noise: Mutex<Map<ChunkPos, Arc<Vec<u32>>>>,
     // Blending data and post processing of chunks in generation.
     proto: Mutex<Map<ChunkPos, ProtoMeta>>,
+}
+
+impl Inner {
+    fn structures(&self) -> StructureGenerator<'_> {
+        StructureGenerator::with_starts(&self.generator, &self.starts)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -612,7 +618,7 @@ fn structure_references(sg: &StructureGenerator<'_>, pos: ChunkPos, saved: &Comp
     out
 }
 
-static GENERATORS: OnceLock<Mutex<HashMap<String, &'static WorldGenerator>>> = OnceLock::new();
+static GENERATORS: OnceLock<Mutex<HashMap<String, Arc<WorldGenerator>>>> = OnceLock::new();
 
 /// Forgets the kept generators and the data they were made from.
 pub fn forget_generators() {
@@ -622,17 +628,24 @@ pub fn forget_generators() {
     }
 }
 
-/// A generator kept by key until the data packs change.
+/// Forgets a kept generator so that it goes with its last user.
+pub fn forget_generator(gone: &Arc<WorldGenerator>) {
+    if let Some(kept) = GENERATORS.get() {
+        kept.lock().retain(|_, g| !Arc::ptr_eq(g, gone));
+    }
+}
+
+/// A generator kept by key until it is forgotten.
 pub fn cached_generator(
     key: &str,
     make: impl FnOnce() -> Result<WorldGenerator, String>,
-) -> Result<&'static WorldGenerator, String> {
+) -> Result<Arc<WorldGenerator>, String> {
     let cache = GENERATORS.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(g) = cache.lock().get(key) {
-        return Ok(g);
+        return Ok(g.clone());
     }
-    let g: &'static WorldGenerator = Box::leak(Box::new(make()?));
-    Ok(*cache.lock().entry(key.to_owned()).or_insert(g))
+    let g = Arc::new(make()?);
+    Ok(cache.lock().entry(key.to_owned()).or_insert(g).clone())
 }
 
 fn square(c: ChunkPos, r: i32) -> impl Iterator<Item = ChunkPos> {
@@ -654,7 +667,7 @@ impl ChunkGen {
 
     /// Pipeline around a generator for the chunks of a dimension id.
     pub fn with_generator(
-        generator: &'static WorldGenerator,
+        generator: Arc<WorldGenerator>,
         threads: usize,
         dim: u8,
     ) -> Result<Self, String> {
@@ -663,7 +676,7 @@ impl ChunkGen {
 
     /// Pipeline of a plugin world.
     pub fn with_stages(
-        generator: &'static WorldGenerator,
+        generator: Arc<WorldGenerator>,
         threads: usize,
         dim: u8,
         stages: Arc<dyn Stages>,
@@ -672,7 +685,7 @@ impl ChunkGen {
     }
 
     fn build(
-        generator: &'static WorldGenerator,
+        generator: Arc<WorldGenerator>,
         threads: usize,
         dim: u8,
         stages: Option<Arc<dyn Stages>>,
@@ -687,7 +700,7 @@ impl ChunkGen {
                 generator,
                 stages,
                 dim,
-                structures: StructureGenerator::for_world(generator),
+                starts: Arc::default(),
                 pool,
                 state: Mutex::new(State::default()),
                 done: Condvar::new(),
@@ -715,7 +728,7 @@ impl ChunkGen {
             .name("worldgen-prewarm".into())
             .spawn(move || {
                 let _ =
-                    StructureGenerator::new(warm.generator).starts_reaching(ChunkPos::new(0, 0));
+                    StructureGenerator::new(&warm.generator).starts_reaching(ChunkPos::new(0, 0));
                 let _ = warm.generator.feature_order();
             })
             .map_err(|e| e.to_string())?;
@@ -814,8 +827,8 @@ impl ChunkGen {
     }
 
     /// The underlying generator.
-    pub fn generator(&self) -> &'static WorldGenerator {
-        self.inner.generator
+    pub fn generator(&self) -> &Arc<WorldGenerator> {
+        &self.inner.generator
     }
 
     /// Sea level of the dimension.
@@ -825,7 +838,7 @@ impl ChunkGen {
 
     /// Where a new world looks for its spawn.
     pub fn spawn_site(&self, ceiling: bool) -> spawn::Site {
-        let g = self.inner.generator;
+        let g = &self.inner.generator;
         let layers = g.flat_layers().map(|l| g.min_y() + l.len() as i32);
         spawn::Site {
             origin: magnetite_worldgen::origin::origin(g.random_state()),
@@ -980,7 +993,7 @@ impl ChunkGen {
         let saved = chunks.clone();
         if self.inner.storage.set(Storage { chunks, time }).is_ok() {
             self.inner
-                .structures
+                .structures()
                 .set_saved_starts(Arc::new(move |pos| saved_starts(&saved, pos)));
         }
     }
@@ -1162,7 +1175,7 @@ impl ChunkGen {
                     blending_data: meta.blending,
                     post_processing: t.post,
                     retrogen: meta.retrogen,
-                    structures: structure_references(&me.inner.structures, pos, &meta.structures),
+                    structures: structure_references(&me.inner.structures(), pos, &meta.structures),
                     content: meta.content,
                 };
                 chunks.save_raw(pos, write_proto(&data, time.load(Ordering::Relaxed)));
@@ -1340,7 +1353,8 @@ impl ChunkGen {
     fn complete(&self, chunk: &mut Chunk) -> Vec<Compound> {
         let pos = chunk.pos;
         let meta = self.inner.proto.lock().remove(&pos).unwrap_or_default();
-        chunk.meta.structures = structure_references(&self.inner.structures, pos, &meta.structures);
+        chunk.meta.structures =
+            structure_references(&self.inner.structures(), pos, &meta.structures);
         let storage = self.inner.storage.get();
         let time = storage.map_or(0, |st| st.time.load(Ordering::Relaxed));
         let mut entities = meta.content.fill(chunk, time);
@@ -1361,7 +1375,7 @@ impl ChunkGen {
         let me = self.clone();
         self.inner.jobs.fetch_add(1, Ordering::Relaxed);
         self.spawn_prio(pos, 4.0, move || {
-            let g = me.inner.generator;
+            let g = &me.inner.generator;
             let mut chunk = g.chunk_from_terrain(pos, terrain.unpack());
             let entities = me.complete(&mut chunk);
             let blocks = Arc::new(chunk.sections.clone());
@@ -1386,7 +1400,7 @@ impl ChunkGen {
             Ok(None) => return Disk::Nothing,
             Err(_) => return Disk::Nothing,
         };
-        let g = self.inner.generator;
+        let g = &self.inner.generator;
         let (min_y, height) = (g.min_y(), g.height());
         // Chunks saved before block biomes read the noise biomes around them.
         let neighbour = |p: ChunkPos| Some(self.neighbour_noise(p).to_vec());
@@ -1672,7 +1686,7 @@ impl ChunkGen {
             return Some(d);
         }
         let st = self.inner.storage.get()?;
-        let g = self.inner.generator;
+        let g = &self.inner.generator;
         let (min_y, height) = (g.min_y(), g.height());
         let mut new_sides = 0u8;
         for s in Side::ALL {
@@ -1757,7 +1771,7 @@ impl ChunkGen {
 
     // Noise biomes the vanilla biomes step reads from a chunk next to the one it upscales.
     fn neighbour_noise(&self, pos: ChunkPos) -> Arc<Vec<u32>> {
-        let g = self.inner.generator;
+        let g = &self.inner.generator;
         let corners =
             |b: &ColumnBiomes| Arc::new(magnetite_anvil::corner_biomes(b, g.min_y(), g.height()));
         let st = self.inner.storage.get();
@@ -1800,7 +1814,7 @@ impl ChunkGen {
     // The vanilla retrogen of a chunk saved before the build height grew.
     fn below_zero_terrain(&self, pos: ChunkPos, p: ProtoData, below: &BelowZero) -> TerrainChunk {
         use magnetite_worldgen::retrogen;
-        let g = self.inner.generator;
+        let g = &self.inner.generator;
         let min_y = g.min_y();
         let blender = self.blender(pos);
         let fresh = g.blended_noise_biomes(pos, blender.as_deref());
@@ -1820,7 +1834,7 @@ impl ChunkGen {
             noise_biomes: noise.clone(),
             blender,
         };
-        let fresh_terrain = g.terrain_chunk_from(pos, Some(&self.inner.structures), input);
+        let fresh_terrain = g.terrain_chunk_from(pos, Some(&self.inner.structures()), input);
         let mut states = p.states;
         let (lo, hi) = retrogen::UPGRADE_HEIGHT;
         let from = ((lo.max(min_y) - min_y) * 256) as usize;
@@ -1846,7 +1860,7 @@ impl ChunkGen {
 
     // Noise biomes, block biomes and blender of a new chunk.
     fn terrain_input(&self, pos: ChunkPos) -> TerrainInput {
-        let g = self.inner.generator;
+        let g = &self.inner.generator;
         let near_old = self
             .inner
             .storage
@@ -1870,10 +1884,10 @@ impl ChunkGen {
 
     // Terrain of a new chunk.
     fn terrain(&self, pos: ChunkPos) -> TerrainChunk {
-        let g = self.inner.generator;
+        let g = &self.inner.generator;
         let input = self.terrain_input(pos);
         let Some(stages) = self.inner.stages.as_ref().filter(|s| !s.populate_only()) else {
-            return g.terrain_chunk_from(pos, Some(&self.inner.structures), input);
+            return g.terrain_chunk_from(pos, Some(&self.inner.structures()), input);
         };
         let plan = stages.plan(pos);
         let stage_plan = magnetite_worldgen::generator::StagePlan {
@@ -1882,7 +1896,7 @@ impl ChunkGen {
             carvers: plan.carvers,
         };
         let min_y = g.min_y();
-        let sg = &self.inner.structures;
+        let sg = &self.inner.structures();
         g.terrain_chunk_hooked(pos, stage_plan, sg, input, &mut |steps, states, biomes| {
             stages.terrain(pos, steps, min_y, states, biomes)
         })
@@ -1895,7 +1909,7 @@ impl ChunkGen {
         nine: Vec<TerrainChunk>,
         complete: [bool; 9],
     ) -> Result<magnetite_worldgen::DecoratedRegion, String> {
-        let g = self.inner.generator;
+        let g = &self.inner.generator;
         // A chunk that still upgrades keeps every write of its decoration below zero.
         let cap = self
             .inner
@@ -1905,7 +1919,8 @@ impl ChunkGen {
             .is_some_and(|m| m.cap)
             .then_some(magnetite_worldgen::retrogen::UPGRADE_HEIGHT);
         let limits = WriteLimits { cap, complete };
-        let structures = Some(&self.inner.structures);
+        let structures = &self.inner.structures();
+        let structures = Some(structures);
         let Some(stages) = &self.inner.stages else {
             let region = g.decorate_limited(center, nine, structures, limits)?;
             self.keep_content(center, &region);
@@ -1983,7 +1998,7 @@ impl ChunkGen {
         let me = self.clone();
         self.inner.jobs.fetch_add(1, Ordering::Relaxed);
         self.spawn_prio(center, 3.0, move || {
-            let g = me.inner.generator;
+            let g = &me.inner.generator;
             let mut originals: Vec<Option<PackedTerrain>> = nine.into_iter().map(Some).collect();
             let nine: Vec<TerrainChunk> = originals
                 .iter()
@@ -2357,6 +2372,26 @@ mod tests {
     }
 
     #[test]
+    fn a_forgotten_generator_goes_with_its_last_job() {
+        let g = cached_generator("forgotten-test", || {
+            WorldGenerator::new(Dimension::Overworld, 77)
+        })
+        .unwrap();
+        let left = Arc::downgrade(&g);
+        let cg = ChunkGen::with_generator(g, 2, 0).unwrap();
+        cg.request_all((0..6).map(|x| ChunkPos::new(x, 3)));
+        forget_generator(cg.generator());
+        cg.prune(|_| false);
+        // Jobs still run without the pipeline.
+        drop(cg);
+        let start = Instant::now();
+        while left.strong_count() > 0 {
+            assert!(start.elapsed() < Duration::from_secs(120), "kept forever");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
     fn spawn_is_dry_land() {
         let g = ChunkGen::new(Dimension::Overworld, 0, 2).unwrap();
         let [x, y, z] = g.spawn_point(false, &mut ());
@@ -2385,7 +2420,7 @@ mod tests {
         magnetite_data::blocks::default_state(name).unwrap()
     }
 
-    fn stage_generator(seed: i64) -> &'static WorldGenerator {
+    fn stage_generator(seed: i64) -> Arc<WorldGenerator> {
         cached_generator(&format!("stages-test/{seed}"), || {
             WorldGenerator::new(Dimension::Overworld, seed)
         })
@@ -2858,7 +2893,7 @@ mod tests {
             }
             let g = ChunkGen::new(Dimension::Overworld, 12345, 1).unwrap();
             g.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
-            let generator = g.inner.generator;
+            let generator = &g.inner.generator;
             let (quarts, blocks) = (96 * 16, 384 * 256);
             let mut at = 0;
             let short = |at: usize| u16::from_le_bytes([bin[at], bin[at + 1]]) as usize;

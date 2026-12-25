@@ -800,7 +800,9 @@ impl Game {
                     ChunkPos::new(c.x + 1, c.z + 1),
                 )?;
                 // Wells.
-                let _scope = crate::gm_blocks::jigsaw::generator(self)
+                let generator = crate::gm_blocks::jigsaw::generator(self);
+                let _scope = generator
+                    .as_deref()
                     .map(magnetite_worldgen::feature::GeneratorScope::enter);
                 if self.place_feature(id, *pos) {
                     Ok(())

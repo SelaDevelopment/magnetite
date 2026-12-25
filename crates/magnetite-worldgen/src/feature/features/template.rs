@@ -15,6 +15,7 @@ use crate::structure::template::Template;
 use magnetite_world::{Chunk, ChunkPos};
 use serde_json::Value;
 use std::cell::Cell;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 type Rng = WorldgenRandom;
@@ -24,17 +25,17 @@ thread_local! {
 }
 
 /// Marks the generator used by template features on this thread while alive.
-pub struct GeneratorScope;
+pub struct GeneratorScope<'a>(PhantomData<&'a WorldGenerator>);
 
-impl GeneratorScope {
+impl<'a> GeneratorScope<'a> {
     /// Enters the scope for a generator.
-    pub fn enter(g: &WorldGenerator) -> GeneratorScope {
+    pub fn enter(g: &'a WorldGenerator) -> Self {
         CURRENT.with(|c| c.set(g as *const WorldGenerator));
-        GeneratorScope
+        Self(PhantomData)
     }
 }
 
-impl Drop for GeneratorScope {
+impl Drop for GeneratorScope<'_> {
     fn drop(&mut self) {
         CURRENT.with(|c| c.set(std::ptr::null()));
     }

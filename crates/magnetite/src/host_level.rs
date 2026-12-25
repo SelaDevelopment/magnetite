@@ -1301,9 +1301,9 @@ fn locate_op(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), 
             };
             now(|g| {
                 g.with_dim(dim, |g| {
-                    let generator = g.chunkgen.as_ref()?.generator();
+                    let generator = g.chunkgen.as_ref()?.generator().clone();
                     // An unexplored search takes the start it finds.
-                    nearest_structure(generator, &names, origin, radius, |n, cx, cz| {
+                    nearest_structure(&generator, &names, origin, radius, |n, cx, cz| {
                         !unexplored
                             || crate::host_world_queries::take_reference(
                                 g,

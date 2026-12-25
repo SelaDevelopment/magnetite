@@ -30,7 +30,7 @@ fn deliver(cg: &ChunkGen, want: &[ChunkPos]) -> HashMap<ChunkPos, Chunk> {
 }
 
 // A dimension of a type with its own build height and a generator for it.
-fn tall_world() -> (u8, &'static WorldGenerator) {
+fn tall_world() -> (u8, Arc<WorldGenerator>) {
     let mut json = dims::type_of(dims::OVERWORLD).json.clone();
     json["min_y"] = (-128).into();
     json["height"] = 512.into();
@@ -57,7 +57,7 @@ fn tall_worlds_generate_light_save_and_load_over_their_height() {
     let bedrock = magnetite_data::blocks::default_state("minecraft:bedrock").unwrap();
     let first = {
         let storage = Arc::new(ChunkStorage::open(&dir, Compression::Zlib));
-        let cg = ChunkGen::with_generator(g, 2, dim).unwrap();
+        let cg = ChunkGen::with_generator(g.clone(), 2, dim).unwrap();
         cg.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
         let got = deliver(&cg, &want);
         for c in got.values() {

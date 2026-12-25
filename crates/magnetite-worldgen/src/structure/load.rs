@@ -441,7 +441,7 @@ mod tests {
         let (above, below) = (above.unwrap(), below.unwrap());
         assert_ne!(above.chunk, below.chunk);
         let names = |rerun: bool, structures: Compound, pos: ChunkPos| {
-            let sg = StructureGenerator::for_world(&g);
+            let sg = StructureGenerator::with_starts(&g, &Default::default());
             sg.set_saved_starts(Arc::new(move |_| {
                 Some(SavedStarts {
                     structures: structures.clone(),

@@ -1467,6 +1467,7 @@ impl crate::game::Game {
             });
             let Some(spawn) = spawn else {
                 self.worlds.remove(id);
+                self.forget_generator(id);
                 dims::retire(id);
                 return Err(FAILED);
             };
@@ -1524,6 +1525,7 @@ impl crate::game::Game {
             self.world.cmd.other_borders.remove(key);
         }
         let removed = self.worlds.remove(dim);
+        self.forget_generator(dim);
         crate::host_world_queries::reset_world(dim);
         if removed.is_some_and(|d| d.source == Source::Plugin) {
             dims::retire(dim);
@@ -1532,6 +1534,12 @@ impl crate::game::Game {
         self.publish_worlds();
         tracing::info!("unloaded world {}", dims::key_of(dim));
         Ok(())
+    }
+
+    // Jobs that still run keep the generator until they end.
+    fn forget_generator(&mut self, dim: u8) {
+        self.maps.lock().atlas.remove(&dim);
+        crate::plugin_gen::forget(dim);
     }
 
     /// Drops a loaded world without saving. Writes queued before still land.

@@ -88,7 +88,7 @@ fn sources(def: &WorldDef, threads: usize) -> Result<(Option<ChunkGen>, FlatGene
                 g.set_structures(def.structures);
                 Ok(g)
             })?;
-            let stages = crate::plugin_gen::populate_only(def.id, generator);
+            let stages = crate::plugin_gen::populate_only(def.id, &generator);
             let cg = ChunkGen::with_stages(generator, threads, def.id, stages)?;
             Ok((Some(cg), fast))
         }
@@ -114,7 +114,7 @@ fn sources(def: &WorldDef, threads: usize) -> Result<(Option<ChunkGen>, FlatGene
                 Ok(g)
             })?;
             // Block populators plugins add to the world run through these stages.
-            let stages = crate::plugin_gen::populate_only(def.id, generator);
+            let stages = crate::plugin_gen::populate_only(def.id, &generator);
             let cg = ChunkGen::with_stages(generator, threads, def.id, stages)?;
             Ok((Some(cg), FlatGenerator::default()))
         }
@@ -161,11 +161,12 @@ pub(crate) fn main_world(
     };
     if let Some(cg) = &out.chunkgen {
         cg.set_storage(store.chunks.clone(), store.time.clone());
-        let generator = cg.generator();
+        let generator = cg.generator().clone();
+        let biomes = generator.clone();
         let sea = cg.sea_level();
         let wet = crate::maps::watery_biomes();
         out.water = Some(std::sync::Arc::new(move |x: i32, z: i32| {
-            let b = generator.biome_at(x >> 2, sea >> 2, z >> 2);
+            let b = biomes.biome_at(x >> 2, sea >> 2, z >> 2);
             wet.contains(&*b.name)
         }));
         out.atlas = Some(crate::atlas::Atlas {

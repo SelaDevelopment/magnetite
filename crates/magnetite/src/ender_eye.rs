@@ -31,7 +31,7 @@ struct Job {
     asker: Asker,
     dim: u8,
     search: Search,
-    generator: &'static WorldGenerator,
+    generator: Arc<WorldGenerator>,
 }
 
 // Answers by dimension and search.
@@ -79,7 +79,7 @@ fn search(rx: Receiver<Job>, found: Arc<SegQueue<Found>>) {
                 // The locate position sits at height zero.
                 let t = key
                     .1
-                    .run(job.generator, |_, _, _| true)
+                    .run(&job.generator, |_, _, _| true)
                     .map(|(p, _)| [p[0], 0, p[2]]);
                 if memo.len() >= MEMO {
                     memo.remove(0);
@@ -156,7 +156,7 @@ impl Game {
                     asker,
                     dim,
                     search,
-                    generator: cg.generator(),
+                    generator: cg.generator().clone(),
                 });
                 return;
             }

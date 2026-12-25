@@ -520,7 +520,7 @@ impl Game {
         if let Some(cg) = &chunkgen {
             cg.set_storage(disk.clone(), self.store.time.clone());
             let atlas = crate::atlas::Atlas {
-                generator: cg.generator(),
+                generator: cg.generator().clone(),
                 saved: disk.clone(),
             };
             self.maps.lock().atlas.insert(dim, atlas);

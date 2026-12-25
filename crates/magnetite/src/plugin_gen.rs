@@ -60,7 +60,7 @@ type GenFn = extern "C" fn(i32, i32, i32, i32, *mut u8, i32, *mut u8, i32) -> i3
 static UPCALL: AtomicUsize = AtomicUsize::new(0);
 
 // World generators of plugin worlds by world id.
-static GENERATORS: Mutex<Option<HashMap<u8, &'static WorldGenerator>>> = Mutex::new(None);
+static GENERATORS: Mutex<Option<HashMap<u8, Arc<WorldGenerator>>>> = Mutex::new(None);
 
 // A buffer pointer and its element count.
 type Buf = (*mut u8, i32);
@@ -283,16 +283,32 @@ struct JavaStages {
 }
 
 // Trees of populators, vanilla biome lookups and structure events use the generator.
-fn note(world: u8, generator: &'static WorldGenerator) {
+fn note(world: u8, generator: &Arc<WorldGenerator>) {
     generator.set_structure_events(Arc::new(StructureWatch { world }));
-    GENERATORS
+    let old = GENERATORS
         .lock()
         .get_or_insert_with(HashMap::new)
-        .insert(world, generator);
+        .insert(world, generator.clone());
+    if let Some(old) = old.filter(|old| !Arc::ptr_eq(old, generator)) {
+        magnetite_chunkgen::forget_generator(&old);
+    }
+}
+
+/// Lets go of the generator of a world that goes away.
+pub(crate) fn forget(world: u8) {
+    let old = GENERATORS.lock().as_mut().and_then(|m| m.remove(&world));
+    if let Some(old) = old {
+        magnetite_chunkgen::forget_generator(&old);
+    }
+}
+
+// The generator of a world.
+fn of_world(world: u8) -> Option<Arc<WorldGenerator>> {
+    GENERATORS.lock().as_ref()?.get(&world).cloned()
 }
 
 /// Populator stages of a vanilla world.
-pub(crate) fn populate_only(world: u8, generator: &'static WorldGenerator) -> Arc<dyn Stages> {
+pub(crate) fn populate_only(world: u8, generator: &Arc<WorldGenerator>) -> Arc<dyn Stages> {
     note(world, generator);
     Arc::new(JavaStages {
         world,
@@ -660,7 +676,7 @@ pub(crate) fn build(
     if flags & GENERATOR != 0 {
         generator.set_plugin_hooks(Arc::new(JavaHooks { world }));
     }
-    note(world, generator);
+    note(world, &generator);
     let stage_base = match (stage_base, generator.flat_layers()) {
         (Base::Flat(_), Some(layers)) => Base::Flat(layers.to_vec()),
         (base, _) => base,
@@ -943,11 +959,7 @@ pub(crate) fn host_op(
         }
         sub::VANILLA_BIOME => {
             let dim = u8::try_from(world).map_err(|_| -1)?;
-            let g = GENERATORS
-                .lock()
-                .as_ref()
-                .and_then(|m| m.get(&dim).copied())
-                .ok_or(NOT_NOW)?;
+            let g = of_world(dim).ok_or(NOT_NOW)?;
             let (qx, qy, qz) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?, r.int().ok_or(-1)?);
             w.int(g.vanilla_biome_at(qx, qy, qz).id as i32);
         }
@@ -1076,11 +1088,7 @@ fn grow_captured(
         .with(Cell::get)
         .filter(|s| s.world == dim)
         .ok_or(NOT_NOW)?;
-    let g = GENERATORS
-        .lock()
-        .as_ref()
-        .and_then(|m| m.get(&dim).copied())
-        .ok_or(NOT_NOW)?;
+    let g = of_world(dim).ok_or(NOT_NOW)?;
     // Safe because the populate call lent these slices to this thread and waits for Java.
     let (states, biomes) = unsafe {
         (
@@ -1113,11 +1121,7 @@ fn grow(dim: u8, origin: (i32, i32, i32), feature: &str, seed: i64) -> Result<Gr
         .with(Cell::get)
         .filter(|s| s.world == dim)
         .ok_or(NOT_NOW)?;
-    let g = GENERATORS
-        .lock()
-        .as_ref()
-        .and_then(|m| m.get(&dim).copied())
-        .ok_or(NOT_NOW)?;
+    let g = of_world(dim).ok_or(NOT_NOW)?;
     // Safe because the populate call lent these slices to this thread and waits for Java.
     let (states, biomes) = unsafe {
         (
@@ -1217,7 +1221,7 @@ impl Game {
                     cg.set_storage(self.store.chunks.clone(), self.store.time.clone());
                 }
                 let atlas = cg.as_ref().map(|cg| crate::atlas::Atlas {
-                    generator: cg.generator(),
+                    generator: cg.generator().clone(),
                     saved: self.store.chunks.clone(),
                 });
                 let mut maps = self.maps.lock();

@@ -16,7 +16,7 @@ use std::sync::Arc;
 /// Where the structures of a world come from.
 #[derive(Clone)]
 pub(crate) struct Atlas {
-    pub generator: &'static WorldGenerator,
+    pub generator: Arc<WorldGenerator>,
     /// The saved chunks with the starts that searches found before.
     pub saved: Arc<ChunkStorage>,
 }
@@ -120,7 +120,7 @@ fn nearest(maps: &Maps, dim: u8, search: Search) -> Option<[i32; 2]> {
     };
     if let Some(a) = atlas.as_ref().filter(|_| search.unexplored) {
         // The place the map comes from is no destination.
-        for (name, at) in search.around(a.generator) {
+        for (name, at) in search.around(&a.generator) {
             claim(&name, at);
         }
     }
@@ -129,7 +129,7 @@ fn nearest(maps: &Maps, dim: u8, search: Search) -> Option<[i32; 2]> {
         Verdict::Found(p, _) => Some(p),
         Verdict::Run(s) => {
             let accept = |name: &str, x, z| !s.unexplored || claim(name, ChunkPos::new(x, z));
-            Some(s.run(atlas.as_ref()?.generator, accept)?.0)
+            Some(s.run(&atlas.as_ref()?.generator, accept)?.0)
         }
     };
     found.map(|p| [p[0], p[2]])

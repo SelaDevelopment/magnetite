@@ -9,6 +9,7 @@ use magnetite_protocol::packets::play::{JigsawGenerate, SetJigsawBlock};
 use magnetite_world::ChunkPos;
 use magnetite_worldgen::WorldGenerator;
 use magnetite_worldgen::structure::template::parse_id;
+use std::sync::Arc;
 
 const KIND: &str = "minecraft:jigsaw";
 
@@ -99,9 +100,9 @@ pub(super) fn generate(game: &mut Game, player: i32, body: &[u8]) {
 }
 
 /// Terrain generator of the active world.
-pub(crate) fn generator(game: &Game) -> Option<&'static WorldGenerator> {
+pub(crate) fn generator(game: &Game) -> Option<Arc<WorldGenerator>> {
     if let Some(cg) = &game.chunkgen {
-        return Some(cg.generator());
+        return Some(cg.generator().clone());
     }
     let seed = game.world_seed(game.dims.active);
     let dim = match crate::dimension::name(game.dims.active) {
@@ -134,7 +135,7 @@ pub(crate) fn generate_at(
     let Some(wg) = generator(game) else {
         return false;
     };
-    let sg = StructureGenerator::new(wg);
+    let sg = StructureGenerator::new(&wg);
     let seed = magnetite_entity::entity_rng().next_long();
     let Some(start) = sg.jigsaw_at(pool, target, levels, (at[0], at[1], at[2]), seed) else {
         return false;

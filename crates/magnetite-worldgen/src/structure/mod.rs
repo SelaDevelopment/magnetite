@@ -419,9 +419,9 @@ pub struct Shared {
     heights: Mutex<HashMap<(i32, i32), Arc<beard::TerrainCell>>>,
 }
 
-// Made starts by chunk.
+/// Made starts by chunk.
 #[derive(Default)]
-struct Starts {
+pub struct Starts {
     cache: Mutex<StartCache>,
     saved: Mutex<Option<Arc<SavedStartsFn>>>,
 }
@@ -479,10 +479,10 @@ impl<'a> StructureGenerator<'a> {
         }
     }
 
-    /// Makes one with starts of its own for a world whose saved chunks may bring theirs.
-    pub fn for_world(gen_: &'a WorldGenerator) -> Self {
+    /// Makes one for a world that keeps its own starts.
+    pub fn with_starts(gen_: &'a WorldGenerator, starts: &Arc<Starts>) -> Self {
         Self {
-            starts: Default::default(),
+            starts: starts.clone(),
             ..Self::new(gen_)
         }
     }
