@@ -1,8 +1,11 @@
 "use strict";
 
-const REPO = "SelaDevelopment/magnetite";
-const RELEASES = `https://api.github.com/repos/${REPO}/releases?per_page=100`;
-const CACHE_KEY = "magnetite-releases";
+// The first product is the default one.
+const PRODUCTS = [
+  { key: "magnetite", name: "Magnetite", repo: "SelaDevelopment/magnetite" },
+  { key: "ferrofluid", name: "Ferrofluid", repo: "SelaDevelopment/ferrofluid" },
+];
+const REPO = PRODUCTS[0].repo;
 const CACHE_MS = 5 * 60 * 1000;
 const BUILD_TAG = /^(\d+(?:\.\d+)*)-build\.(\d+)$/;
 const SHOWN_CHANGES = 4;
@@ -40,9 +43,9 @@ function compareVersions(a, b) {
   return 0;
 }
 
-function readCache() {
+function readCache(key) {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(CACHE_KEY));
+    const saved = JSON.parse(sessionStorage.getItem(key));
     if (saved && Date.now() - saved.at < CACHE_MS) return saved.releases;
   } catch {
     // Private browsing can refuse storage.
@@ -50,22 +53,24 @@ function readCache() {
   return null;
 }
 
-function writeCache(releases) {
+function writeCache(key, releases) {
   try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), releases }));
+    sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), releases }));
   } catch {
     // The cache only saves requests.
   }
 }
 
-async function fetchReleases() {
-  const cached = readCache();
+async function fetchReleases(product) {
+  const key = `${product.key}-releases`;
+  const cached = readCache(key);
   if (cached) return cached;
   const releases = [];
   for (let page = 1; page <= 10; page++) {
-    const response = await fetch(`${RELEASES}&page=${page}`, {
-      headers: { Accept: "application/vnd.github+json" },
-    });
+    const url = `https://api.github.com/repos/${product.repo}/releases?per_page=100&page=${page}`;
+    const response = await fetch(url, { headers: { Accept: "application/vnd.github+json" } });
+    // A private repository answers as if it did not exist.
+    if (response.status === 404 && product.repo !== REPO) break;
     if (!response.ok) {
       const limited = response.status === 403 || response.status === 429;
       throw new Error(limited ? "rate-limited" : `HTTP ${response.status}`);
@@ -88,7 +93,7 @@ async function fetchReleases() {
       browser_download_url: a.browser_download_url,
     })),
   }));
-  writeCache(slim);
+  writeCache(key, slim);
   return slim;
 }
 
@@ -112,6 +117,7 @@ function addHistory(versions, history) {
     const number = Number(digits);
     if (!builds || number > newest.get(version) || builds.some((b) => b.number === number)) continue;
     builds.push({
+      repo: REPO,
       version,
       number,
       tag: entry.tag,
@@ -124,7 +130,7 @@ function addHistory(versions, history) {
   }
 }
 
-function parseBuilds(releases, history) {
+function parseBuilds(repo, releases, history) {
   const versions = new Map();
   for (const release of releases) {
     const match = BUILD_TAG.exec(release.tag_name);
@@ -146,6 +152,7 @@ function parseBuilds(releases, history) {
       .filter((line) => line.startsWith("- "))
       .map((line) => line.slice(2));
     const build = {
+      repo,
       version: match[1],
       number: Number(match[2]),
       tag: release.tag_name,
@@ -196,14 +203,14 @@ function dateNode(date) {
   return el("time", { datetime: date.toISOString(), title: full, text: timeAgo(date) });
 }
 
-function changeText(text) {
+function changeText(text, repo) {
   const line = el("li");
   const parts = text.split(/\(#(\d+)\)/);
   parts.forEach((part, i) => {
     if (i % 2 === 0) {
       line.append(part);
     } else {
-      const link = el("a", { href: `https://github.com/${REPO}/pull/${part}`, text: `#${part}` });
+      const link = el("a", { href: `https://github.com/${repo}/pull/${part}`, text: `#${part}` });
       line.append("(", link, ")");
     }
   });
@@ -212,11 +219,11 @@ function changeText(text) {
 
 function changeList(build, older, limit) {
   const list = el("ul", { class: "changes" });
-  for (const change of build.changes.slice(0, limit)) list.append(changeText(change));
+  for (const change of build.changes.slice(0, limit)) list.append(changeText(change, build.repo));
   const hidden = build.changes.length - limit;
   if (hidden > 0) {
     const href = older
-      ? `https://github.com/${REPO}/compare/${older.tag}...${build.tag}`
+      ? `https://github.com/${build.repo}/compare/${older.tag}...${build.tag}`
       : build.page;
     list.append(el("li", { class: "more" }, el("a", { href, text: `and ${hidden} more` })));
   }
@@ -282,20 +289,22 @@ function commitLink(build) {
     "p",
     { class: "meta" },
     "Built from ",
-    el("a", { href: `https://github.com/${REPO}/commit/${build.commit}`, text: build.commit.slice(0, 7) }),
+    el("a", { href: `https://github.com/${build.repo}/commit/${build.commit}`, text: build.commit.slice(0, 7) }),
     ". ",
     el("a", { href: build.page, text: "Release page" }),
   );
 }
 
-function renderLatest(builds) {
+function renderLatest(product, builds) {
   const build = builds[0];
+  // Builds of the other products carry their name.
+  const title = product.repo === REPO ? `Build ${build.number}` : `${product.name} build ${build.number}`;
   const section = document.getElementById("latest");
   section.replaceChildren(
     el(
       "div",
       { class: "head" },
-      el("h2", { text: `Build ${build.number}` }),
+      el("h2", { text: title }),
       el("span", { class: "badge", text: "Latest build" }),
       dateNode(build.date),
     ),
@@ -335,12 +344,31 @@ function renderPrevious(builds) {
   document.getElementById("previous").hidden = builds.length < 2;
 }
 
-function renderVersions(versions, selected) {
+function productHash(product, version) {
+  return product.repo === REPO ? `#${version}` : `#${product.key}-${version}`;
+}
+
+function renderProducts(available, selected) {
+  const nav = document.getElementById("products");
+  nav.replaceChildren();
+  for (const { product } of available) {
+    const link = el("a", { href: `#${product.key}`, text: product.name });
+    if (product === selected) link.setAttribute("aria-current", "page");
+    nav.append(link);
+  }
+  nav.hidden = available.length < 2;
+  document.getElementById("heading").textContent = `Download ${selected.name}`;
+  for (const node of document.querySelectorAll("[data-product]")) {
+    node.hidden = node.dataset.product !== selected.key;
+  }
+}
+
+function renderVersions(product, versions, selected) {
   const nav = document.getElementById("versions");
   nav.replaceChildren();
   let first = true;
   for (const version of versions.keys()) {
-    const link = el("a", { href: `#${version}`, text: version });
+    const link = el("a", { href: productHash(product, version), text: version });
     if (first) link.append(el("span", { class: "badge", text: "Newest" }));
     if (version === selected) link.setAttribute("aria-current", "page");
     nav.append(link);
@@ -355,27 +383,50 @@ function showStatus(message, link) {
   status.hidden = false;
 }
 
-function render(versions) {
-  const wanted = decodeURIComponent(location.hash.slice(1));
+function render(available) {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const named = available.find(({ product }) => hash === product.key || hash.startsWith(`${product.key}-`));
+  const { product, versions } = named || available[0];
+  const wanted = named ? hash.slice(product.key.length + 1) : hash;
   const selected = versions.has(wanted) ? wanted : versions.keys().next().value;
-  renderVersions(versions, selected);
+  renderProducts(available, product);
+  renderVersions(product, versions, selected);
   const builds = versions.get(selected);
-  document.title = `Download Magnetite for Minecraft ${selected}`;
-  renderLatest(builds);
+  document.title = `Download ${product.name} for Minecraft ${selected}`;
+  renderLatest(product, builds);
   renderPrevious(builds);
   document.getElementById("status").hidden = true;
+}
+
+// A product that cannot be read or has no builds is left out.
+async function optionalBuilds(product) {
+  try {
+    return { product, versions: parseBuilds(product.repo, await fetchReleases(product), []) };
+  } catch {
+    return { product, versions: new Map() };
+  }
 }
 
 async function main() {
   document.getElementById("status").hidden = false;
   try {
-    const versions = parseBuilds(...(await Promise.all([fetchReleases(), fetchHistory()])));
+    const [first, ...others] = PRODUCTS;
+    const [releases, history, ...rest] = await Promise.all([
+      fetchReleases(first),
+      fetchHistory(),
+      ...others.map(optionalBuilds),
+    ]);
+    const versions = parseBuilds(first.repo, releases, history);
     if (versions.size === 0) {
       showStatus("No builds have been published yet.", true);
       return;
     }
-    render(versions);
-    window.addEventListener("hashchange", () => render(versions));
+    const available = [{ product: first, versions }, ...rest.filter((other) => other.versions.size > 0)];
+    render(available);
+    window.addEventListener("hashchange", () => {
+      // The skip link must not change the chosen server.
+      if (location.hash !== "#content") render(available);
+    });
   } catch (error) {
     const reason =
       error.message === "rate-limited"

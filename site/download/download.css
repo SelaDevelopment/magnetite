@@ -21,7 +21,7 @@ main {
   color: var(--ink-2);
 }
 
-.intro p:first-of-type {
+.intro [data-product] p:first-child {
   margin-top: 24px;
 }
 
@@ -31,6 +31,17 @@ main {
 
 .top .chips {
   margin: 0 0 24px;
+}
+
+.intro .products {
+  margin: 20px 0 0;
+  gap: 0;
+}
+
+.products a {
+  padding: 8px 18px;
+  border-color: var(--line-strong);
+  font-size: 0.9375rem;
 }
 
 .chips a {

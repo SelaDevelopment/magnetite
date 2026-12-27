@@ -40,8 +40,15 @@
   <main id="content">
     <section class="block top">
       <div class="intro">
-        <h1>Download Magnetite</h1>
-        <p>Magnetite is a Minecraft server for Windows and Linux. Pick a Minecraft version, then the build for your platform. Unzip it into an empty folder and run <code>start.bat</code> on Windows or <code>bash start.sh</code> on Linux.</p>
+        <h1 id="heading">Download Magnetite</h1>
+        <nav class="chips products" id="products" aria-label="Server" hidden></nav>
+        <div data-product="magnetite">
+          <p>Magnetite is a Minecraft server for Windows and Linux. Pick a Minecraft version, then the build for your platform. Unzip it into an empty folder and run <code>start.bat</code> on Windows or <code>bash start.sh</code> on Linux.</p>
+        </div>
+        <div data-product="ferrofluid" hidden>
+          <p>Ferrofluid is a separate server built on Magnetite that keeps each world in one small file, for minigame, skyblock and survival networks. <a href="../ferrofluid.html">About Ferrofluid</a></p>
+          <p>Pick a Minecraft version, then the build for your platform. Unzip it into an empty folder and run <code>start.bat</code> on Windows or <code>bash start.sh</code> on Linux.</p>
+        </div>
         <p>Java plugins need Java 25. <a href="../getting-started.html">Getting started</a> walks through the first start.</p>
         <p>The Linux build needs glibc 2.28 or newer and also runs on <a href="../deploy/hosting-panels.html">hosting panels</a>.</p>
         <p>Back up your worlds and server files before you install or update.</p>
@@ -57,14 +64,15 @@
     <section id="previous" class="block" hidden>
       <h2>Previous builds</h2>
       <div class="body">
-        <p>The newest 10 builds of each Minecraft version can be downloaded. Older builds stay listed with their changes.</p>
+        <p data-product="magnetite">The newest 10 builds of each Minecraft version can be downloaded. Older builds stay listed with their changes.</p>
         <ol class="builds" id="builds"></ol>
       </div>
     </section>
   </main>
 
   <footer class="foot">
-    <p>The newest 10 builds of each version are also on <a href="https://github.com/SelaDevelopment/magnetite/releases">GitHub Releases</a>. Magnetite is free and open source under GPL-3.0. It is not an official Minecraft product and is not connected to Mojang or Microsoft.</p>
+    <p data-product="ferrofluid" hidden>Ferrofluid builds are also on <a href="https://github.com/SelaDevelopment/ferrofluid/releases">GitHub Releases</a>. Ferrofluid is free and open source under GPL-3.0. It is not an official Minecraft product and is not connected to Mojang or Microsoft.</p>
+    <p data-product="magnetite">The newest 10 builds of each version are also on <a href="https://github.com/SelaDevelopment/magnetite/releases">GitHub Releases</a>. Magnetite is free and open source under GPL-3.0. It is not an official Minecraft product and is not connected to Mojang or Microsoft.</p>
     <nav aria-label="More">
       <a href="../introduction.html">Docs</a>
       <a href="../plugins/compatibility.html">Plugin compatibility</a>
