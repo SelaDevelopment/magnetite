@@ -81,8 +81,8 @@ fn call(op: i32, world: u8, x: i32, z: i32, a: Buf, b: Buf) -> Option<i32> {
 // True while a populator waits for the server thread.
 static ASKED: AtomicBool = AtomicBool::new(false);
 
-// The pipeline the server thread waits for.
-static AWAITED: Mutex<Option<ChunkGen>> = Mutex::new(None);
+// The pipelines a server thread waits for. The last one is the innermost wait.
+static AWAITED: Mutex<Vec<ChunkGen>> = Mutex::new(Vec::new());
 
 // Longest work for populators in one main window.
 const WINDOW: Duration = Duration::from_millis(5);
@@ -119,13 +119,13 @@ pub(crate) fn help_in_window(game: &Game) {
 /// Lets the server thread run calls of populators while it waits for a pipeline.
 pub(crate) struct Helper<'a> {
     game: &'a Game,
-    before: Option<ChunkGen>,
+    awaited: &'a ChunkGen,
 }
 
 impl<'a> Helper<'a> {
-    pub fn new(game: &'a Game, awaited: &ChunkGen) -> Self {
-        let before = AWAITED.lock().replace(awaited.clone());
-        Self { game, before }
+    pub fn new(game: &'a Game, awaited: &'a ChunkGen) -> Self {
+        AWAITED.lock().push(awaited.clone());
+        Self { game, awaited }
     }
 }
 
@@ -141,7 +141,12 @@ impl Serve for Helper<'_> {
 
 impl Drop for Helper<'_> {
     fn drop(&mut self) {
-        *AWAITED.lock() = self.before.take();
+        // Servers in one process can end their waits in any order.
+        let mut all = AWAITED.lock();
+        let own = |cg: &ChunkGen| Arc::ptr_eq(cg.generator(), self.awaited.generator());
+        if let Some(i) = all.iter().rposition(own) {
+            all.remove(i);
+        }
     }
 }
 
@@ -1016,7 +1021,7 @@ pub(crate) fn host_op(
         sub::ASK => {
             // A populator queued a call for the server thread.
             ASKED.store(true, Ordering::Release);
-            let awaited = AWAITED.lock().clone();
+            let awaited = AWAITED.lock().last().cloned();
             if let Some(cg) = awaited {
                 cg.nudge();
             }
