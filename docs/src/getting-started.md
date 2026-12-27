@@ -240,7 +240,7 @@ The list of builds comes from GitHub's public API, and the request holds nothing
 5. When a plugin uses Minecraft classes, the first start also downloads Mojang's server jar into libraries/minecraft. It is never shipped with Magnetite.
 6. Plugins load before the Done line.
 
-See the [compatibility page](plugins/compatibility.md) for what works.
+See the [compatibility page](plugins/compatibility.md) for how plugins are supported.
 
 ## Proxies
 
