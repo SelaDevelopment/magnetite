@@ -30,7 +30,8 @@ path = "stored-worlds"
 | h2 | database, user, password, and host and port for an H2 server that runs already |
 
 - The database or bucket must exist. Ferrofluid makes its own tables and keys.
-- Without a host, H2 runs in a small Java process beside the server. Only one server can use its file at a time.
+- Without a host, H2 runs in a small Java process beside the server and needs Java 11 or newer. Only one server can use its file at a time. The H2 user must be an admin of the database.
+- S3 services must support conditional writes. Ferrofluid refuses the others when it starts.
 - The file holds passwords, so keep it out of public folders and repositories.
 - Connections to MySQL, MariaDB and H2 are not encrypted, so reach them over a private network. Redis is encrypted with a rediss address and S3 with an https one.
 
