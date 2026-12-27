@@ -44,6 +44,7 @@ All of them need operator level 4 or the permission ferrofluid.command.ferro.
 | /ferro list | Lists the stored worlds |
 | /ferro create \<name\> \<type\> | Stores a new world and loads it. The type is normal, flat or void |
 | /ferro load \<world\> | Loads a stored world and saves its changes |
+| /ferro tp \<world\> | Takes you to the spawn of a loaded world, also to overworld, the_nether and the_end |
 | /ferro instance \<template\> \<name\> | Loads a copy that forgets its changes when it unloads |
 | /ferro unload \<world\> | Unloads a world and stores what changed |
 | /ferro copy \<world\> \<name\> | Stores a copy under a new name |
@@ -52,7 +53,7 @@ All of them need operator level 4 or the permission ferrofluid.command.ferro.
 | /ferro export \<world\> \<path\> | Writes a world with region files into an empty folder |
 
 - A void world is empty except for one bedrock block at 0 64 0, where players arrive.
-- Go to a loaded world with /execute in minecraft:\<world\> run tp \<x\> \<y\> \<z\>.
+- Send others with /execute as \<player\> run ferro tp \<world\>.
 - Only one server at a time can load a world with saving. Any number of servers can load instances of it.
 - A running world is stored every few seconds, and only the parts that changed are sent.
 - After a crash the next start sends what was not stored yet.
