@@ -46,6 +46,8 @@ pub struct Config {
     pub class_archive: bool,
     /// Look for newer builds on GitHub and tell about them.
     pub update_check: bool,
+    /// Install newer builds of this Minecraft version for the next restart.
+    pub auto_update: bool,
     /// Game mode for new players.
     #[serde(skip)]
     pub game_mode: String,
@@ -485,6 +487,7 @@ impl Default for Config {
             jvm_args: vec!["-Xmx2G".into(), "-XX:+UseG1GC".into()],
             class_archive: true,
             update_check: true,
+            auto_update: false,
             game_mode: "survival".into(),
             difficulty: "easy".into(),
             hardcore: false,
@@ -573,6 +576,8 @@ class_archive = true
 # Looks for newer builds on GitHub after the start and every 6 hours.
 # The console and /version tell when the server is behind
 update_check = true
+# Installs newer builds of this Minecraft version. They run after the next restart
+auto_update = false
 
 # Built-in Magnetite commands
 [commands]

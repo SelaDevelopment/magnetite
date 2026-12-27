@@ -108,6 +108,7 @@ mod native_plugins;
 mod native_world;
 mod nautilus;
 mod near;
+mod new_build;
 mod notices;
 mod open_files;
 mod orbs;

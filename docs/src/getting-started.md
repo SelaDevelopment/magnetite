@@ -128,6 +128,7 @@ libraries_dir = "libraries"
 jvm_args = ["-Xmx2G", "-XX:+UseG1GC"]
 class_archive = true
 update_check = true
+auto_update = false
 
 [commands]
 ping = true
@@ -169,6 +170,7 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | jvm_args | Xmx2G, G1 | JVM options, see [Java options](#java-options) |
 | class_archive | true | Keep the Java classes ready so later starts are faster |
 | update_check | true | Look for newer builds, see [Updates](#updates) |
+| auto_update | false | Install newer builds of the same Minecraft version, see [Updates](#updates) |
 | commands.ping | true | Offer /ping to every player |
 | worlds.nether, worlds.end | true | The server has the Nether and the End. Portals to a world that is off do nothing |
 | saving.player_data | true | Write the inventory, position, health and everything else in the player file, see [Saving players](#saving-players) |
@@ -227,9 +229,15 @@ The `[connections]` limits hold back floods of connections. Server list pings co
 
 ## Updates
 
-The server looks for newer builds after it started and every 6 hours. When it is behind, the console says by how many builds and where to download the newest one. The version command shows the same, and both also tell when Magnetite is out for a newer Minecraft version. Nothing is downloaded or installed on its own.
+The server looks for newer builds after it started and every 6 hours. When it is behind, the console says by how many builds and where to download the newest one. The version command shows the same, and both also tell when Magnetite is out for a newer Minecraft version. Nothing is downloaded or installed unless auto_update is on.
 
-The list of builds comes from GitHub's public API, and the request holds nothing about your server or its players. update_check = false in magnetite.toml turns it off. Builds you compile yourself have no number and never look.
+With auto_update = true in magnetite.toml the server also downloads the newest build for its own Minecraft version, checks its SHA-256 checksum and puts it in the place of its own file. The new build runs after the next restart. The server never restarts on its own for it, never moves to another Minecraft version and leaves the start script and your settings alone.
+
+- It needs the right to write to its folder. When it cannot install a build, the console says why and the old one stays.
+- On Windows the old file stays as magnetite.exe.replaced until the next start.
+- It looks for builds even when update_check is off.
+
+The list of builds comes from GitHub's public API, and the request holds nothing about your server or its players. update_check = false in magnetite.toml turns it off, unless auto_update is on. Builds you compile yourself have no number and never look.
 
 ## Plugins
 

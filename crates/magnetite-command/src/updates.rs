@@ -20,6 +20,8 @@ pub enum Updates {
         build: u32,
         /// Newest Minecraft version with a build when this server speaks an older one.
         minecraft: Option<String>,
+        /// Build that already took the place of this one and waits for a restart.
+        installed: Option<u32>,
     },
 }
 
@@ -60,8 +62,12 @@ pub fn status_of(own: Option<u32>, updates: &Updates) -> (Standing, String) {
         let line = "You are running a development version.";
         return (Standing::Development, line.into());
     };
-    let (build, minecraft) = match updates {
-        Updates::Known { build, minecraft } => (*build, minecraft),
+    let (build, minecraft, installed) = match updates {
+        Updates::Known {
+            build,
+            minecraft,
+            installed,
+        } => (*build, minecraft, *installed),
         Updates::Off => {
             let line = format!("You are running build {own}. Looking for newer builds is off.");
             return (Standing::Unknown, line);
@@ -71,8 +77,12 @@ pub fn status_of(own: Option<u32>, updates: &Updates) -> (Standing, String) {
             return (Standing::Unknown, line);
         }
     };
+    let ready = installed.is_some_and(|n| n >= build);
     let behind = build.saturating_sub(own);
     let mut line = match behind {
+        _ if ready => format!(
+            "Build {build} is installed and runs after the next restart. This is build {own}."
+        ),
         0 => format!("You are running build {own}, the newest one for Minecraft {VERSION_NAME}."),
         1 => format!("You are 1 build behind. Build {build} is out and this is build {own}."),
         n => format!("You are {n} builds behind. Build {build} is out and this is build {own}."),
@@ -80,7 +90,7 @@ pub fn status_of(own: Option<u32>, updates: &Updates) -> (Standing, String) {
     if let Some(newer) = minecraft {
         line += &format!(" Magnetite for Minecraft {newer} is out too.");
     }
-    let standing = if behind > 0 || minecraft.is_some() {
+    let standing = if (behind > 0 && !ready) || minecraft.is_some() {
         Standing::Behind
     } else {
         Standing::Newest
@@ -96,6 +106,7 @@ mod tests {
         Updates::Known {
             build,
             minecraft: minecraft.map(str::to_owned),
+            installed: None,
         }
     }
 
@@ -115,6 +126,14 @@ mod tests {
         let (standing, line) = of(35, &known(35, Some("99.1")));
         assert_eq!(standing, Standing::Behind);
         assert!(line.ends_with("Minecraft 99.1 is out too."), "{line}");
+        let ready = Updates::Known {
+            build: 35,
+            minecraft: None,
+            installed: Some(35),
+        };
+        let (standing, line) = of(27, &ready);
+        assert_eq!(standing, Standing::Newest);
+        assert!(line.starts_with("Build 35 is installed"), "{line}");
     }
 
     #[test]
