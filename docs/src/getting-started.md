@@ -142,6 +142,9 @@ player_data = true
 advancements = true
 stats = true
 
+[advancements]
+disabled = []
+
 [connections]
 max_waiting = 1024
 max_waiting_per_address = 32
@@ -176,6 +179,7 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | saving.player_data | true | Write the inventory, position, health and everything else in the player file, see [Saving players](#saving-players) |
 | saving.advancements | true | Write the advancement progress of players |
 | saving.stats | true | Write the statistics of players |
+| advancements.disabled | empty | Advancements nobody can see or earn, see [Turning off advancements](#turning-off-advancements) |
 | connections.max_waiting | 1024 | Most connections whose player has not joined yet, 0 for no limit |
 | connections.max_waiting_per_address | 32 | The same for one address, 0 for no limit |
 | connections.throttle_ms | not set | Milliseconds one address waits between two logins, 0 or less for no wait. When it is not set, `connection-throttle` of bukkit.yml counts, and 4000 without that file |
@@ -207,6 +211,26 @@ The first start with a new set of plugins is slower, because Magnetite prepares 
 - A class archive with the classes the server and its plugins loaded. A second JVM makes it with low priority about a minute after the start. It takes about 200 MB of disk and needs 1.5 GB of free memory while it is made. On machines with less than four processors it waits until nobody plays.
 
 A changed plugin, Java version or JVM option makes new files and deletes the old ones. The folder can be deleted at any time. class_archive = false turns the archive off. It is also off while jvm_args holds a Java agent or an archive of your own.
+
+### Turning off advancements
+
+`advancements.disabled` takes the same names as advancements.disabled in spigot.yml. A change needs a restart.
+
+```toml
+[advancements]
+disabled = ["story/mine_stone", "minecraft:nether/root"]
+```
+
+| Name | What it turns off |
+|---|---|
+| "story/mine_stone" | This advancement. The ones below it stay and move up |
+| "story/root" | The whole tab, because it is the first one of its tab |
+| "minecraft" | Everything of a namespace, such as minecraft or the one of a data pack |
+| "*" | Every advancement |
+
+- Recipes appear in the recipe book through hidden advancements, so "*" and "minecraft" also stop that. Crafting still works. To keep the recipe book, turn off only the five tabs with `["story/root", "nether/root", "end/root", "adventure/root", "husbandry/root"]`.
+- What players earned before stays in their files and is back once the advancement is on again.
+- Advancements a plugin loads while the server runs always work, so toasts of plugins still show.
 
 ### Saving players
 

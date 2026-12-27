@@ -2,7 +2,7 @@
 
 use magnetite_text::{Component, HoverEvent, NamedColor};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 static REGISTRY: std::sync::RwLock<Option<std::sync::Arc<Registry>>> = std::sync::RwLock::new(None);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -248,6 +248,8 @@ pub struct Registry {
     pub roots: Vec<String>,
     /// Advancements without criteria.
     pub auto: Vec<String>,
+    /// Advancements the settings turn off.
+    pub off: BTreeSet<String>,
     children: HashMap<String, Vec<String>>,
 }
 
@@ -446,15 +448,59 @@ impl<'a> Layout<'a> {
     }
 }
 
+fn parse_all(files: &BTreeMap<String, Value>) -> BTreeMap<String, Advancement> {
+    let parse = |(id, v): (&String, &Value)| Some((id.clone(), Advancement::parse(id, v)?));
+    files.iter().filter_map(parse).collect()
+}
+
+/// Whether a name from the settings means an advancement. It is an id or a namespace or a star.
+pub fn names(name: &str, id: &str) -> bool {
+    let space = id.split_once(':').map_or("minecraft", |(space, _)| space);
+    name == "*" || name == space || norm(name) == id
+}
+
+// Takes out what the settings turn off. A root takes everything below it along.
+fn turn_off(map: &mut BTreeMap<String, Advancement>, list: &[String]) -> BTreeSet<String> {
+    let mut off = BTreeSet::new();
+    if list.is_empty() {
+        return off;
+    }
+    let hit = |id: &str| list.iter().any(|name| names(name, id));
+    let above = |id: &str| map.get_key_value(map.get(id)?.parent.as_ref()?);
+    let mut moved = Vec::new();
+    for id in map.keys() {
+        let up = |id: &str| above(id).map(|(p, _)| p.as_str());
+        // Broken packs can hold advancements that are above each other.
+        let way: Vec<&str> = std::iter::successors(up(id), |p| up(p))
+            .take(map.len())
+            .collect();
+        if hit(id) || way.last().is_some_and(|root| hit(root)) {
+            off.insert(id.clone());
+        } else if way.first().is_some_and(|p| hit(p)) {
+            let next = way.iter().find(|p| !hit(p));
+            moved.push((id.clone(), next.map(|p| (*p).to_owned())));
+        }
+    }
+    map.retain(|id, _| !off.contains(id));
+    for (id, parent) in moved {
+        if let Some(a) = map.get_mut(&id) {
+            a.parent = parent;
+        }
+    }
+    off
+}
+
 impl Registry {
     /// Builds the registry from advancement files by id.
     pub fn build(files: &BTreeMap<String, Value>) -> Registry {
-        let mut reg = Registry::default();
-        for (id, v) in files {
-            if let Some(a) = Advancement::parse(id, v) {
-                reg.map.insert(id.clone(), a);
-            }
-        }
+        Self::arrange(parse_all(files))
+    }
+
+    fn arrange(map: BTreeMap<String, Advancement>) -> Registry {
+        let mut reg = Registry {
+            map,
+            ..Registry::default()
+        };
         for a in reg.map.values() {
             for c in &a.criteria {
                 reg.by_trigger
@@ -514,6 +560,15 @@ impl Registry {
 
     /// Vanilla advancements plus the ones of data packs.
     pub fn vanilla_with(extra: &BTreeMap<String, Value>) -> Registry {
+        Self::load(extra, &BTreeMap::new(), &[])
+    }
+
+    /// Everything but what the settings turn off. That never touches what plugins loaded.
+    pub fn load(
+        packs: &BTreeMap<String, Value>,
+        plugins: &BTreeMap<String, Value>,
+        list: &[String],
+    ) -> Registry {
         let mut files = BTreeMap::new();
         for p in magnetite_data::files::list("advancement/") {
             let Some(name) = p
@@ -526,10 +581,16 @@ impl Registry {
                 files.insert(format!("minecraft:{name}"), v);
             }
         }
-        for (k, v) in extra {
+        for (k, v) in packs {
             files.insert(k.clone(), v.clone());
         }
-        Registry::build(&files)
+        let mut map = parse_all(&files);
+        let off = turn_off(&mut map, list);
+        map.extend(parse_all(plugins));
+        Registry {
+            off,
+            ..Self::arrange(map)
+        }
     }
 
     /// Children of an advancement in id order.
@@ -637,6 +698,8 @@ impl Registry {
 pub struct Progress {
     /// Advancement id to criterion to epoch milliseconds.
     pub done: BTreeMap<String, BTreeMap<String, i64>>,
+    /// The saved progress of advancements that are turned off.
+    pub off: BTreeMap<String, Value>,
 }
 
 impl Progress {
@@ -698,6 +761,7 @@ impl Progress {
             e.insert("done".into(), Value::Bool(self.is_done(a)));
             root.insert(id.clone(), Value::Object(e));
         }
+        root.extend(self.off.clone());
         Value::Object(root)
     }
 
@@ -713,6 +777,9 @@ impl Progress {
             }
             let id = norm(id);
             let Some(a) = reg.map.get(&id) else {
+                if reg.off.contains(&id) {
+                    p.off.insert(id, e.clone());
+                }
                 continue;
             };
             let Some(c) = e.get("criteria").and_then(Value::as_object) else {
@@ -810,6 +877,46 @@ mod tests {
             logs.iter()
                 .any(|(a, _)| a == "minecraft:recipes/building_blocks/oak_planks")
         );
+    }
+
+    #[test]
+    fn settings_turn_advancements_off() {
+        let none = BTreeMap::new();
+        let load = |list: &[&str]| {
+            let list: Vec<String> = list.iter().map(|&n| n.into()).collect();
+            Registry::load(&none, &none, &list)
+        };
+        let all = load(&[]);
+        let (root, stone, tools) = (
+            "minecraft:story/root",
+            "minecraft:story/mine_stone",
+            "minecraft:story/upgrade_tools",
+        );
+        assert_eq!(all.map[tools].parent.as_deref(), Some(stone));
+        // The ones below move up.
+        let some = load(&["story/mine_stone"]);
+        assert_eq!(some.map.len(), all.map.len() - 1);
+        assert_eq!(some.map[tools].parent.as_deref(), Some(root));
+        assert_eq!(some.roots, all.roots);
+        // A root takes its tab along.
+        let tab = load(&[root]);
+        assert!(!tab.map.keys().any(|id| id.starts_with("minecraft:story/")));
+        assert!(tab.map.contains_key("minecraft:nether/root"));
+        for everything in ["*", "minecraft"] {
+            assert!(load(&[everything]).map.is_empty());
+        }
+        // Plugins load their own whatever the settings say.
+        let own = magnetite_data::files::data_json("advancement/story/root.json").unwrap();
+        let own = BTreeMap::from([("shop:toast".to_owned(), own)]);
+        let reg = Registry::load(&none, &own, &["*".into()]);
+        assert!(reg.map.keys().eq(["shop:toast"]));
+        // Progress outlives the time an advancement is off.
+        let mut p = Progress::default();
+        assert!(p.grant(&all.map[stone], "get_stone", 1000));
+        let away = Progress::from_json(&some, &p.to_json(&all, 5023));
+        assert!(away.done.is_empty());
+        let back = Progress::from_json(&all, &away.to_json(&some, 5023));
+        assert!(back.has(stone, "get_stone"));
     }
 
     #[test]

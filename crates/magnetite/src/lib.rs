@@ -362,6 +362,10 @@ pub(crate) fn java_properties(config: &Config) -> Vec<(String, String)> {
         ),
         // What is not written for players.
         ("magnetite.not-saved".into(), config.saving.off().join(",")),
+        (
+            "magnetite.disabled-advancements".into(),
+            config.advancements.disabled.join(","),
+        ),
     ]
 }
 

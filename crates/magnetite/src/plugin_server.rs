@@ -680,18 +680,14 @@ impl GameHost {
             loaded.push(id);
         }
         if !loaded.is_empty() {
-            let mut extra = g
-                .world
-                .cmd
-                .library
-                .json
-                .get("advancement")
-                .cloned()
-                .unwrap_or_default();
-            extra.extend(ops.advancements.clone());
+            let extra = g.world.cmd.library.json.get("advancement").cloned();
             // A new registry generation makes every player load its tree again.
             magnetite_command::advancement::set_registry(
-                magnetite_command::advancement::Registry::vanilla_with(&extra),
+                magnetite_command::advancement::Registry::load(
+                    &extra.unwrap_or_default(),
+                    &ops.advancements,
+                    &g.config.advancements.disabled,
+                ),
             );
         }
         loaded

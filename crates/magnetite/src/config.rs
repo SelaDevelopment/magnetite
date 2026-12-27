@@ -97,6 +97,8 @@ pub struct Config {
     pub commands: CommandSettings,
     /// What the server writes for each player.
     pub saving: SavingSettings,
+    /// Advancements that stay away.
+    pub advancements: AdvancementSettings,
     /// Vanilla worlds that can stay away.
     pub worlds: WorldSettings,
     /// Packets per second before a player is kicked.
@@ -330,6 +332,14 @@ impl SavingSettings {
     }
 }
 
+/// The advancements table of magnetite.toml.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct AdvancementSettings {
+    /// Ids or namespaces of advancements nobody can earn. A star means all of them.
+    pub disabled: Vec<String>,
+}
+
 /// The connections table of magnetite.toml.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -506,6 +516,7 @@ impl Default for Config {
             connections: ConnectionSettings::default(),
             commands: CommandSettings::default(),
             saving: SavingSettings::default(),
+            advancements: AdvancementSettings::default(),
             worlds: WorldSettings::default(),
             rate_limit: 0,
             prevent_proxy_connections: false,
@@ -595,6 +606,12 @@ end = true
 player_data = true
 advancements = true
 stats = true
+
+# Advancements nobody can see or earn, such as "story/mine_stone". The first one of a tab,
+# such as "story/root", turns off the whole tab. "*" turns off all of them and also
+# keeps recipes from appearing in the recipe book
+[advancements]
+disabled = []
 
 # Limits of connections whose player has not joined yet, 0 turns one off.
 # They never count for connections from a proxy set up in this file

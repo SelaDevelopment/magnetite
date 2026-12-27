@@ -39,6 +39,7 @@ Paper worlds open without conversion and keep their seed, settings, unique ids a
 
 - The settings in spigot.yml and in Paper's config folder have no effect. Only the restart script and its message in spigot.yml are used.
 - disable-saving of players, advancements and stats is now under `[saving]` in magnetite.toml. See [Saving players](getting-started.md#saving-players).
+- advancements.disabled of spigot.yml is now disabled under `[advancements]` in magnetite.toml. See [Turning off advancements](getting-started.md#turning-off-advancements).
 - bukkit.yml is read for the world generators and biome providers of plugins and for `connection-throttle`. Copy it when you use them.
 - Magnetite keeps its own settings in [magnetite.toml](getting-started.md#magnetitetoml).
 

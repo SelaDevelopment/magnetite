@@ -3,6 +3,7 @@ package org.spigotmc;
 
 import java.io.File;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 /** The server wide Spigot settings plugins read. */
@@ -18,6 +19,11 @@ public final class SpigotConfig {
     public static final boolean disableAdvancementSaving = NOT_SAVED.contains("advancements");
     /** Whether statistics are never written. */
     public static final boolean disableStatSaving = NOT_SAVED.contains("stats");
+    /** The advancements nobody can earn. A star means all of them. */
+    public static final List<String> disabledAdvancements =
+            Pattern.compile(",").splitAsStream(System.getProperty("magnetite.disabled-advancements", ""))
+                    .filter(name -> !name.isEmpty())
+                    .toList();
     /** The settings of spigot.yml with those of this server. */
     public static final YamlConfiguration config = load();
     /** The script the restart command runs. */
@@ -34,6 +40,7 @@ public final class SpigotConfig {
         read.set("settings.bungeecord", bungee);
         read.set("players.disable-saving", disablePlayerDataSaving);
         read.set("advancements.disable-saving", disableAdvancementSaving);
+        read.set("advancements.disabled", disabledAdvancements);
         read.set("stats.disable-saving", disableStatSaving);
         return read;
     }

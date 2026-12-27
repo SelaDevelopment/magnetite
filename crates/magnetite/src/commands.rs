@@ -1,7 +1,7 @@
 use crate::Config;
 use crate::game::{Game, GameEntity};
 use crate::host::right;
-use magnetite_command::advancement::Advancement;
+use magnetite_command::advancement::{Advancement, Registry, names, set_registry};
 use magnetite_command::dispatch::CommandError;
 use magnetite_command::fetchprofile::ProfileAsk;
 use magnetite_command::lang::{render, tr};
@@ -1539,9 +1539,14 @@ impl Game {
             tracing::warn!("{e}");
         }
         let extra = lib.json.get("advancement").cloned().unwrap_or_default();
-        magnetite_command::advancement::set_registry(
-            magnetite_command::advancement::Registry::vanilla_with(&extra),
-        );
+        let off = &self.config.advancements.disabled;
+        let advancements = Registry::load(&extra, &Default::default(), off);
+        for name in off {
+            if name != "*" && !advancements.off.iter().any(|id| names(name, id)) {
+                tracing::warn!("There is no advancement {name} to turn off");
+            }
+        }
+        set_registry(advancements);
         // Advancements plugins loaded without saving them go with a reload.
         self.host.clear_plugin_advancements();
         magnetite_entity::set_pack_loot_tables(
