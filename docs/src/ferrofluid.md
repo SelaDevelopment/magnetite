@@ -6,11 +6,11 @@ Everything else on this site also holds for Ferrofluid. It runs the same Java an
 
 ## Download
 
-Pick Ferrofluid on the [download page](/download/#ferrofluid) and set it up [like Magnetite](getting-started.md#download). The source is on [GitHub](https://github.com/SelaDevelopment/ferrofluid).
+Pick Ferrofluid on the [download page](/download/#ferrofluid) and set it up [like Magnetite](getting-started.md#download). The server file is ferrofluid.exe on Windows and ferrofluid on Linux. The source is on [GitHub](https://github.com/SelaDevelopment/ferrofluid).
 
 ## Storage
 
-The first start writes ferrofluid.toml beside magnetite.toml. Servers with the same storage share their worlds.
+The first start writes two settings files. ferrofluid.toml holds the storage of worlds and [magnetite.toml](getting-started.md#magnetitetoml) everything else. Servers with the same storage share their worlds.
 
 ```toml
 # Stored worlds that load when the server starts.
@@ -42,6 +42,7 @@ All of them need operator level 4 or the permission ferrofluid.command.ferro.
 | Command | What it does |
 |---|---|
 | /ferro list | Lists the stored worlds |
+| /ferro create \<name\> \<type\> | Stores a new world and loads it. The type is normal, flat or void |
 | /ferro load \<world\> | Loads a stored world and saves its changes |
 | /ferro instance \<template\> \<name\> | Loads a copy that forgets its changes when it unloads |
 | /ferro unload \<world\> | Unloads a world and stores what changed |
@@ -50,6 +51,8 @@ All of them need operator level 4 or the permission ferrofluid.command.ferro.
 | /ferro import \<name\> \<path\> | Stores a .slime file, a .ferro file or a world folder |
 | /ferro export \<world\> \<path\> | Writes a world with region files into an empty folder |
 
+- A void world is empty except for one bedrock block at 0 64 0, where players arrive.
+- Go to a loaded world with /execute in minecraft:\<world\> run tp \<x\> \<y\> \<z\>.
 - Only one server at a time can load a world with saving. Any number of servers can load instances of it.
 - A running world is stored every few seconds, and only the parts that changed are sent.
 - After a crash the next start sends what was not stored yet.

@@ -8,6 +8,13 @@ from pathlib import Path
 SITE = "https://magnetite.rishon.systems/"
 REPO = Path(__file__).resolve().parents[2]
 NOINDEX = '<meta name="robots" content="noindex">'
+# A link to another page of the site.
+LINK = re.compile(r'(href="(?![a-z]+:|//)[^"#?]*)\.html(?=["#?])')
+# An old address turns into the short one before the sidebar looks for the open page.
+SHORTEN = (
+    '<script>if (location.pathname.endsWith(".html")) '
+    'history.replaceState(null, "", location.pathname.slice(0, -5) + location.search + location.hash);</script>'
+)
 OPENING = re.compile(r"<main>\s*<h1[^>]*>(.*?)</h1>\s*((?:<p>.*?</p>\s*)*)", re.S)
 
 
@@ -26,7 +33,7 @@ def describe(opening):
 
 
 def breadcrumbs(heading, url):
-    steps = [("Magnetite", SITE), ("Docs", SITE + "introduction.html")]
+    steps = [("Magnetite", SITE), ("Docs", SITE + "introduction")]
     if url != steps[-1][1]:
         steps.append((heading, url))
     items = [
@@ -35,6 +42,28 @@ def breadcrumbs(heading, url):
     ]
     data = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": items}
     return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+
+
+# GitHub Pages finds a page without its ending.
+def short(link):
+    return re.sub(r"(^|/)index$", r"\1", link.removesuffix(".html"))
+
+
+def rewrite(file, change):
+    old = file.read_text(encoding="utf-8")
+    new = change(old)
+    if new == old:
+        warn(f"{file.name} has no links to shorten")
+    file.write_text(new, encoding="utf-8", newline="\n")
+
+
+# The sidebar and the search keep their links in scripts.
+def shorten_scripts(root):
+    for file in root.glob("toc-*.js"):
+        rewrite(file, lambda text: LINK.sub(r"\1", text))
+    for file in root.glob("searchindex-*.js"):
+        urls = lambda found: re.sub(r'\.html(?=[#"])', "", found[0])
+        rewrite(file, lambda text: re.sub(r'"doc_urls":\[.*?\]', urls, text, count=1))
 
 
 def warn(message):
@@ -57,7 +86,8 @@ def complete(page, url):
         <meta property="og:title" content="{title}">
         <meta property="og:description" content="{text}">
         <meta property="og:url" content="{url}">
-        <script type="application/ld+json">{breadcrumbs(heading, url)}</script>"""
+        <script type="application/ld+json">{breadcrumbs(heading, url)}</script>
+        {SHORTEN}"""
     page = re.sub(r"<title>.*?</title>", lambda _: f"<title>{title}</title>", page, count=1)
     page = re.sub(r'<meta name="description"[^>]*>', lambda _: tags, page, count=1)
     # The hidden book title must not pass for the heading of the page.
@@ -70,15 +100,17 @@ def git(*args):
 
 def main():
     root = Path(sys.argv[1])
+    shorten_scripts(root)
     shallow = git("rev-parse", "--is-shallow-repository") == "true"
     entries = []
     titles = {}
     for file in sorted(root.rglob("*.html")):
-        page = file.read_text(encoding="utf-8")
+        page = LINK.sub(r"\1", file.read_text(encoding="utf-8"))
+        file.write_text(page, encoding="utf-8", newline="\n")
         if NOINDEX in page:
             continue
         path = file.relative_to(root)
-        url = SITE + re.sub(r"(^|/)index\.html$", r"\1", path.as_posix())
+        url = SITE + short(path.as_posix())
         source = REPO / "site" / path
         if not source.exists():
             source = REPO / "docs/src" / path.with_suffix(".md")

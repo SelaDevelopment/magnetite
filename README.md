@@ -32,7 +32,7 @@ Magnetite is in active development, so make sure to back up your worlds and serv
   <tr><td>Proxies</td><td>Velocity, BungeeCord and the PROXY protocol</td></tr>
 </table>
 
-The [compatibility page](https://magnetite.rishon.systems/plugins/compatibility.html) explains how plugins are supported.
+The [compatibility page](https://magnetite.rishon.systems/plugins/compatibility) explains how plugins are supported.
 
 ## Running a server
 
@@ -55,7 +55,7 @@ cargo xtask dist
 
 ## Documentation
 
-The [Magnetite book](https://magnetite.rishon.systems/introduction.html) covers configuration, plugin compatibility, the Rust plugin API, the Java API and the architecture.
+The [Magnetite book](https://magnetite.rishon.systems/introduction) covers configuration, plugin compatibility, the Rust plugin API, the Java API and the architecture.
 
 ## Contributing
 
