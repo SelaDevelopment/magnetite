@@ -226,6 +226,38 @@ fn the_saved_hotbar_slot_reaches_plugins_and_the_client() {
 }
 
 #[test]
+fn a_client_keeps_its_hotbar_slot_in_another_world() {
+    let mut s = TestServer::new("link-held-world");
+    s.join(0, 1, false);
+    s.tick();
+    let id = ids(&s)[0];
+    let p = s.game.entities.get_mut(id).and_then(|e| e.player_mut());
+    let p = p.expect("player");
+    p.inventory.selected = 5;
+    p.host.held.store(5, std::sync::atomic::Ordering::Relaxed);
+    s.drain();
+    let line = "execute in the_nether run tp p0 8.5 200 8.5";
+    s.game.run_command(None, line);
+    s.tick();
+    assert_eq!(s.game.dim_of(id), magnetite_data::dims::NETHER);
+    // The respawn packet makes the client forget the slot.
+    let (world, slot) = (Respawn::ID, play::SetHeldSlot::ID);
+    let mut told = Vec::new();
+    for p in s.packets(0) {
+        let mut r = p.as_slice();
+        match magnetite_protocol::read_varint(&mut r) {
+            Ok(k) if k == world => told.push(None),
+            Ok(k) if k == slot => {
+                let held = play::SetHeldSlot::decode(&mut r).expect("a slot");
+                told.push(Some(held.slot));
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(told, [None, Some(5)]);
+}
+
+#[test]
 fn each_player_simulates_its_own_distance() {
     let mut s = TestServer::new("link-sim");
     s.join(0, 1, false);

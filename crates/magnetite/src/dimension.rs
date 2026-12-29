@@ -17,7 +17,7 @@ use magnetite_entity::{Edges, Vec3, mth};
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{
-    EntityEvent, GameEvent, Respawn, SetChunkCacheRadius, SetPlayerInventory,
+    EntityEvent, GameEvent, Respawn, SetChunkCacheRadius, SetHeldSlot, SetPlayerInventory,
     SetSimulationDistance, SpawnInfo,
 };
 use magnetite_protocol::types::{BlockPos, GlobalPos};
@@ -1621,6 +1621,7 @@ impl Game {
         let host = p.host.clone();
         let mode = p.game_mode;
         let inventory = p.inventory.slots.clone();
+        let selected = p.inventory.selected;
         let last_death = p.survival.last_death;
         if let Some(st) = crate::survival::state(e) {
             // The client forgot health, food and experience with the old level.
@@ -1680,6 +1681,9 @@ impl Game {
                     });
                 }
             }
+            link.send(&SetHeldSlot {
+                slot: selected as i32,
+            });
         }
     }
 
