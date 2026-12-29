@@ -185,6 +185,46 @@ fn a_client_gets_back_what_a_respawn_packet_took() {
     assert!(abilities.contains(&play::PlayerAbilities::ID) && !abilities.contains(&health));
 }
 
+// The selected slot as the game and as plugins see it.
+fn selected(s: &mut TestServer, id: i32) -> (usize, i64) {
+    let p = s.game.entities.get(id).and_then(|e| e.player());
+    let p = p.expect("player");
+    let told = p.host.record()[crate::host::field::HELD_SLOT];
+    (p.inventory.selected, told)
+}
+
+#[test]
+fn the_saved_hotbar_slot_reaches_plugins_and_the_client() {
+    let slots = |s: &mut TestServer, i: usize| -> Vec<i32> {
+        let sent = sent::<play::SetHeldSlot>(s, i);
+        sent.iter().map(|p| p.slot).collect()
+    };
+    let mut s = TestServer::new("link-held");
+    s.join(0, 1, false);
+    s.tick();
+    let id = ids(&s)[0];
+    assert_eq!(selected(&mut s, id), (0, 0));
+    assert_eq!(slots(&mut s, 0), [0]);
+    let p = s.game.entities.get_mut(id).and_then(|e| e.player_mut());
+    p.expect("player").inventory.selected = 5;
+    s.game.quit(id);
+    s.game.store.flush();
+    s.join(0, 1, false);
+    s.tick();
+    let id = ids(&s)[0];
+    assert_eq!(selected(&mut s, id), (5, 5));
+    assert_eq!(slots(&mut s, 1), [5]);
+    // A plugin that loads the saved data again gets the saved slot back.
+    let p = s.game.entities.get_mut(id).and_then(|e| e.player_mut());
+    let p = p.expect("player");
+    p.inventory.selected = 2;
+    p.host.held.store(2, std::sync::atomic::Ordering::Relaxed);
+    let load = crate::plugin_player::act::LOAD;
+    s.game.apply_player_action(id, load, &[], &[]);
+    assert_eq!(selected(&mut s, id), (5, 5));
+    assert_eq!(slots(&mut s, 1), [5]);
+}
+
 #[test]
 fn each_player_simulates_its_own_distance() {
     let mut s = TestServer::new("link-sim");

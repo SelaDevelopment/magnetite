@@ -103,12 +103,15 @@ fn an_early_login_keeps_its_entity_id() {
     let first = early(&s, 4242, None);
     let name = Component::text("shown");
     *first.player.list_name.lock() = Some(name.clone());
+    first.player.held.store(4, Ordering::Relaxed);
     s.game.host.early.lock().insert(0, first);
     s.join(0, 1, false);
     s.tick();
     assert!(s.game.views.contains_key(&4242));
     let shown = s.game.host.players.read()[&4242].list_name.lock().clone();
     assert_eq!(shown, Some(name), "what a listener set stays");
+    let p = s.game.entities.get(4242).and_then(|e| e.player());
+    assert_eq!(p.expect("player").inventory.selected, 4);
     assert!(s.game.host.early.lock().is_empty());
     // A player who never joins is dropped with the connection.
     let late = early(&s, 4243, None);

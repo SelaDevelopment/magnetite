@@ -1586,6 +1586,10 @@ impl Game {
                         item: item.clone(),
                     });
             }
+            p.link
+                .send(&magnetite_protocol::packets::play::SetHeldSlot {
+                    slot: p.inventory.selected as i32,
+                });
             p.survival.sent = Default::default();
         }
     }

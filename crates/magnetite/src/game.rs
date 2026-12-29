@@ -32,8 +32,8 @@ use magnetite_net::{Burst, Join, Link, Net};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{
     self, CustomPayloadPlay, GameEvent, Login, PlayerInfoEntry, PlayerInfoRemove, PlayerPosition,
-    PlayerRotation, SetChunkCacheCenter, SetChunkCacheRadius, SetEntityData, SetSimulationDistance,
-    SpawnInfo, SystemChat, relative,
+    PlayerRotation, SetChunkCacheCenter, SetChunkCacheRadius, SetEntityData, SetHeldSlot,
+    SetSimulationDistance, SpawnInfo, SystemChat, relative,
 };
 use magnetite_protocol::types::{BlockPos, DataValue, GlobalPos, ItemStack, MetaValue, PosMoveRot};
 use magnetite_text::{Component, NamedColor};
@@ -1845,7 +1845,11 @@ impl Game {
             drive: Default::default(),
             loading: crate::player_events::LOADING_TICKS,
             next_teleport: 0,
-            inventory: Inventory::default(),
+            // A login listener may have chosen the slot of a player without a save.
+            inventory: Inventory {
+                selected: hp.held.load(Ordering::Relaxed) as usize,
+                ..Default::default()
+            },
             creative: mode == GameMode::Creative,
             game_mode: mode,
             sprinting: false,
@@ -1942,6 +1946,10 @@ impl Game {
             });
         }
         link.send(&hp.abilities());
+        // The client starts on the first slot and would keep it.
+        link.send(&SetHeldSlot {
+            slot: hp.held.load(Ordering::Relaxed),
+        });
         link.send(&self.spawn_packet());
         if let Some(e) = self.entities.get_mut(id) {
             let at = [e.pos.x, e.pos.y, e.pos.z];

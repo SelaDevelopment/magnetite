@@ -1504,6 +1504,10 @@ pub(crate) fn apply_player(e: &mut GameEntity, tag: &Compound) {
     }
     if let Some(p) = e.player_mut() {
         p.inventory.selected = (long(tag, "SelectedItemSlot").unwrap_or(0) as usize).min(8);
+        // Plugins read the slot from here.
+        p.host
+            .held
+            .store(p.inventory.selected as i32, Ordering::Relaxed);
         p.adv.load_places(PLACES.map(|k| read3(tag, k)));
         if let Some(Tag::List(items)) = tag.get("Inventory") {
             for it in items {
