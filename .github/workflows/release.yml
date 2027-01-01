@@ -68,7 +68,7 @@ jobs:
           pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/zig.txt"
       - name: Install cargo-zigbuild
         if: runner.os == 'Linux'
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-zigbuild@0.25.1
       - name: Check that the lock file is complete
