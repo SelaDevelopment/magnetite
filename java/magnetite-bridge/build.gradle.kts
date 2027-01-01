@@ -96,7 +96,7 @@ dependencies {
     implementation("org.apache.maven.resolver:maven-resolver-connector-basic:1.9.18")
     implementation("org.apache.maven.resolver:maven-resolver-transport-http:1.9.18")
     // Plexus Utils 4 no longer has the XML classes that read library files.
-    runtimeOnly("org.codehaus.plexus:plexus-xml:3.1.2")
+    runtimeOnly("org.codehaus.plexus:plexus-xml:4.2.2")
     constraints {
         // Older versions unpack archives outside the target folder.
         runtimeOnly("org.codehaus.plexus:plexus-utils:4.3.0")
