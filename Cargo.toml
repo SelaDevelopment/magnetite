@@ -100,7 +100,7 @@ libloading = "0.9"
 # Console line editor with tab completion and history.
 rustyline = { version = "19", default-features = false }
 # Optional global allocator of the server binary.
-mimalloc = { version = "=0.1.52", default-features = false }
+mimalloc = { version = "=3.7.3", default-features = false }
 # Packs the plugin bridge libraries inside release binaries.
 zstd = { version = "0.14", default-features = false }
 # Turns on ANSI colors in the Windows console.
